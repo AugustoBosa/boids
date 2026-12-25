@@ -8,12 +8,14 @@ import { Chave } from '../components/Chave'
 import { EscolhaAnimal } from '../components/EscolhaAnimal'
 import { Lupa } from '../components/Lupa'
 import { Placar } from '../components/Placar'
+import { PlacarCaca } from '../components/PlacarCaca'
 import { Secao } from '../components/Secao'
 import { Velocidade } from '../components/Velocidade'
 import { LIMITES, MAX_CPU, MAX_GPU, NOMES_FORMACOES, decode } from '../params.js'
-import { ANIMAL, FORMACAO, REGRA } from '../textos'
+import { LIMITES_CACA } from '../predadores.js'
+import { ALVO, ANIMAL, CACA, FORMACAO, REGRA } from '../textos'
 import { MAX_AUTO } from '../capacidade.js'
-import { paramsIniciais, useSimulador, type Dims, type Medida, type NomeAnimal, type NomeFormacao, type Params } from '../useSimulador'
+import { paramsIniciais, useSimulador, type Alvo, type Dims, type Medida, type NomeAnimal, type NomeFormacao, type Params } from '../useSimulador'
 import './Simulador.css'
 
 // 2 algarismos significativos: 12.345 → 12.000
@@ -51,11 +53,11 @@ const atalhosSalvos = () => { try { return localStorage.getItem(CHAVE_ATALHOS) !
 export function Simulador({ hash }: { hash: string }) {
   const dims: Dims = /[?&]d=2(&|$)/.test(hash) ? 2 : 3
   const inicial = useMemo(() => paramsIniciais(decode(hash) as Partial<Params>), [hash])
-  const canvas = useRef<HTMLCanvasElement>(null), mira = useRef<HTMLDivElement>(null), fps = useRef<HTMLSpanElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null), mira = useRef<HTMLDivElement>(null), fps = useRef<HTMLSpanElement>(null), vivos = useRef<HTMLSpanElement>(null)
   const placar = useRef<((m: Medida) => void) | null>(null)
   const { params: p, acoes, estado, capacidade, lupa, aoTocar } = useSimulador({
     canvas, inicial, dims, mira,
-    aoMedir: (m) => { placar.current?.(m); if (fps.current) fps.current.textContent = `${m.fps} FPS` },
+    aoMedir: (m) => { placar.current?.(m); if (fps.current) fps.current.textContent = `${m.fps} FPS`; if (vivos.current) vivos.current.textContent = num(p.count - p.mortos.size) },
   })
   const [atalhos, setAtalhos] = useState(atalhosSalvos)
   const [anuncio, setAnuncio] = useState({ texto: '', vez: 0 }) // leitor de tela; a vez alterna um espaço para repetir a frase
@@ -65,6 +67,7 @@ export function Simulador({ hash }: { hash: string }) {
   const [recolhido, setRecolhido] = useState(false) // desktop: painel escondido à direita
   const timer = useRef(0)
   const aoMapa = useCallback((cv: HTMLCanvasElement | null) => { lupa.mapa = cv }, [lupa])
+  const cacador = p.caca[Math.max(0, p.predSel)]
   const animal = ANIMAL[p.animal](), pronto = estado === 'gpu' || estado === 'cpu'
 
   const avisar = (texto: string, ms = 2500) => {
@@ -122,10 +125,10 @@ export function Simulador({ hash }: { hash: string }) {
     : p.tocar ? tr('Arraste para atrair · botão direito assusta', 'Drag to attract · right button scares')
     : tr('Arraste para girar · role para aproximar · Shift+arrastar atrai', 'Drag to rotate · scroll to zoom · Shift+drag attracts')
   const descricao = [
-    !pronto ? estado === 'abrindo' && tr('Preparando', 'Getting ready') : `${num(p.count)} · ${animal.nome} · ${dims}D`,
+    !pronto ? estado === 'abrindo' && tr('Preparando', 'Getting ready') : `${num(p.count - p.mortos.size)} · ${animal.nome} · ${dims}D`,
     p.paused ? tr('Pausado', 'Paused') : tr('Rodando', 'Running'),
     p.formacao && tr('Formação: {f}', 'Formation: {f}', { f: FORMACAO[p.formacao]().join('. ') }),
-    p.nPred > 0 && `${animal.predador}: ${p.nPred}`,
+    p.nPred > 0 && `${animal.predador}: ${p.nPred}. ${tr('Capturados', 'Caught')}: ${num(p.capturas)}`,
     lupa.ativa ? tr('Setas movem a mira. Enter escolhe o animal', 'Arrows move the crosshair. Enter chooses the animal') : tr('Setas movem a mira. Enter atrai, Shift+Enter assusta, Esc para', 'Arrows move the crosshair. Enter attracts, Shift+Enter scares, Esc stops'),
     tr('Mais e menos aproximam e afastam', 'Plus and minus zoom in and out'),
     dims === 3 && tr('Shift+setas giram a câmera', 'Shift+arrows rotate the camera'),
@@ -171,7 +174,7 @@ export function Simulador({ hash }: { hash: string }) {
           )}
           <button type="button" className="btn btn-fantasma" onClick={() => acoes.resetarCamera()}><Move3d className="ico" aria-hidden="true" /><span>{tr('Ver tudo', 'View all')}</span></button>
         </div>
-        <p className="sim-contador">{!pronto ? '…' : `${num(p.count)} · ${animal.nome} · ${dims}D`} · <span ref={fps}>– FPS</span></p>
+        <p className="sim-contador">{!pronto ? '…' : <><span ref={vivos}>{num(p.count - p.mortos.size)}</span>{` · ${animal.nome} · ${dims}D`}</>} · <span ref={fps}>– FPS</span></p>
       </div>
       <div className={`aviso${aviso ? ' on' : ''}`} role="status">{aviso}</div>
 
@@ -202,6 +205,26 @@ export function Simulador({ hash }: { hash: string }) {
             {regra('separacao', 'sep')}{regra('alinhamento', 'ali')}{regra('coesao', 'coe')}
             <Placar ouvir={placar} />
           </Secao>
+          <Secao chave="predadores" titulo={tr('Predadores', 'Predators')}>
+            <Ajuste nome={animal.predador} dica={tr('Cada um escolhe uma presa, persegue e captura quem encostar na boca. O capturado sai do bando.', 'Each one picks a prey, chases it and catches whoever touches its mouth. The caught animal leaves the group.')} valor={p.nPred} faixa={LIMITES.nPred} formato={(v) => num(v)} aoMudar={(v) => acoes.definir('nPred', v)} />
+            {p.nPred > 0 && <>
+              <PlacarCaca p={p} />
+              <Chave ligada={p.manter} aoMudar={() => acoes.definir('manter', !p.manter)} dica={tr('Para comparar formações com os mesmos predadores', 'To compare formations with the same predators')}>{tr('Manter ao trocar de formação', 'Keep when changing formation')}</Chave>
+              <h3 id="caca-quem">{tr('Regras de caça', 'Hunting rules')}</h3>
+              <div className="caca-quem" role="group" aria-labelledby="caca-quem">
+                {[-1, ...p.predadores.keys()].map((k) => <button key={k} type="button" aria-pressed={p.predSel === k} aria-label={k < 0 ? undefined : tr('Predador {n}', 'Predator {n}', { n: k + 1 })} onClick={() => acoes.definir('predSel', k)}>{k < 0 ? tr('Todos', 'All') : k + 1}</button>)}
+              </div>
+              <p className="sim-dica">{p.predSel < 0 ? tr('Os ajustes valem para todos. Escolha um número para dar regras só a ele.', 'The settings apply to all. Choose a number to give rules to that one only.') : tr('Só o predador {n}. Na cena, o círculo é a visão dele e a linha vai até a presa.', 'Predator {n} only. In the scene, the circle is its sight and the line goes to its prey.', { n: p.predSel + 1 })}</p>
+              <p className="caca-alvo-nome" id="caca-alvo">{tr('Quem ele persegue', 'Whom it chases')}</p>
+              <div className="sim-formacoes caca-alvo" role="group" aria-labelledby="caca-alvo">
+                {(Object.keys(ALVO) as Alvo[]).map((a) => <button key={a} type="button" aria-pressed={cacador.alvo === a} onClick={() => acoes.definirCaca('alvo', a)}><strong>{ALVO[a]()}</strong></button>)}
+              </div>
+              {(Object.keys(CACA) as (keyof typeof CACA)[]).map((k) => {
+                const [nome, d, formato] = CACA[k]()
+                return <Ajuste key={k} nome={nome} dica={d} cor="var(--medo)" valor={cacador[k]} faixa={LIMITES_CACA[k]} formato={formato} aoMudar={(v) => acoes.definirCaca(k, v)} />
+              })}
+            </>}
+          </Secao>
           <Secao chave="controles" titulo={tr('Controles', 'Controls')}>
             <div className="sim-acoes">
               <button type="button" className="btn btn-fantasma sim-acao" onClick={passo}><StepForward className="ico" aria-hidden="true" /><span>{tr('Passo', 'Step')}</span></button>
@@ -225,7 +248,6 @@ export function Simulador({ hash }: { hash: string }) {
             <Ajuste nome={tr('Campo de visão', 'Field of view')} dica={tr('Em 360° ele vê até atrás', 'At 360° it even sees behind')} valor={p.angulo} faixa={LIMITES.angulo} formato={(v) => `${num(v)}°`} aoMudar={(v) => acoes.definir('angulo', v)} />
             <Ajuste nome={tr('Acaso', 'Randomness')} dica={tr('Desvios sem motivo: muito acaso desfaz o bando', 'Turns for no reason: too much randomness breaks up the group')} valor={p.ruido} faixa={LIMITES.ruido} formato={pct} aoMudar={(v) => acoes.definir('ruido', v)} />
             <Ajuste nome={tr('Abrigo', 'Shelter')} dica={tr('Vontade de ficar perto do centro', 'Desire to stay near the center')} valor={p.abrigo} faixa={LIMITES.abrigo} formato={pct} aoMudar={(v) => acoes.definir('abrigo', v)} />
-            <Ajuste nome={`${tr('Predadores', 'Predators')}: ${animal.predador}`} valor={p.nPred} faixa={LIMITES.nPred} formato={(v) => num(v)} aoMudar={(v) => acoes.definir('nPred', v)} />
             <Ajuste nome={tr('Tamanho dos animais', 'Animal size')} valor={p.tamanho} faixa={LIMITES.tamanho} formato={(v) => `${num(v, 1)}x`} aoMudar={(v) => acoes.definir('tamanho', v)} />
             <Chave ligada={p.corRumo} aoMudar={() => acoes.definir('corRumo', !p.corRumo)} dica={tr('Quem vai para o mesmo lado tem a mesma cor', 'Those going the same way share a color')}>{tr('Cor pela direção', 'Color by direction')}</Chave>
             <Chave ligada={p.volta} aoMudar={() => acoes.definir('volta', !p.volta)} dica={tr('Quem sai de um lado entra pelo outro', 'Whoever leaves one side comes in on the other')}>{tr('Mundo sem bordas', 'World without edges')}</Chave>

@@ -1,5 +1,5 @@
-import { tr } from './i18n'
-import type { NomeAnimal, NomeFormacao } from './useSimulador'
+import { num, tr } from './i18n'
+import type { Alvo, NomeAnimal, NomeFormacao } from './useSimulador'
 
 // Nomes e frases que aparecem em mais de uma tela.
 export const ANIMAL: Record<NomeAnimal, () => { nome: string; predador: string }> = {
@@ -25,3 +25,18 @@ export const REGRA = {
   alinhamento: () => [tr('Alinhamento', 'Alignment'), tr('Segue a direção das vizinhas', 'Match the direction of the neighbors')],
   coesao: () => [tr('Coesão', 'Cohesion'), tr('Vai para o meio das vizinhas', 'Move toward the middle of the neighbors')],
 } as const
+// regras dos predadores: nome, frase e formato do valor
+const vezes = (v: number) => `${num(v, 2)}x`, seg = (v: number) => `${num(v, 1)} s`
+export const CACA = {
+  velocidade: () => [tr('Velocidade do predador', 'Predator speed'), tr('Em relação à velocidade normal do bando. Em pânico, o bando chega a 1,9x', 'Compared to the normal speed of the group. In panic, the group reaches 1.9x'), vezes],
+  agilidade: () => [tr('Agilidade', 'Agility'), tr('Quanto mais ágil, mais fechada a curva', 'The more agile, the tighter the turn'), vezes],
+  visao: () => [tr('Visão do predador', 'Predator sight'), tr('Só escolhe presas até esta distância', 'Only picks prey up to this distance'), (v: number) => num(v, 2)],
+  folego: () => [tr('Fôlego', 'Stamina'), tr('Quanto tempo persegue antes de desistir', 'How long it chases before giving up'), seg],
+  descanso: () => [tr('Descanso', 'Rest'), tr('Pausa depois de capturar ou desistir', 'Break after catching or giving up'), seg],
+  confusao: () => [tr('Confusão', 'Confusion'), tr('Quanto as vizinhas da presa atrapalham o bote. Em 0%, encostou, capturou', 'How much the neighbors of the prey spoil the strike. At 0%, every touch is a catch'), (v: number) => `${num(v * 100)}%`],
+} satisfies Record<string, () => [string, string, (v: number) => string]>
+export const ALVO: Record<Alvo, () => string> = {
+  perto: () => tr('A mais perto', 'The closest'),
+  isolada: () => tr('A mais isolada', 'The most isolated'),
+  qualquer: () => tr('Qualquer uma', 'Any of them'),
+}

@@ -3,7 +3,8 @@ import { FISICA as F, MAX_FILA, medidas } from '../boids.js';
 // Boids em WebGPU: a mesma conta de boids.js, com posições e velocidades sempre na placa. O desenho lê os mesmos buffers.
 // Por passo, 5 despachos: limpar contagens → contar por célula → somar (prefixos) → espalhar → regras + mover.
 // O espalhar reordena os boids por célula a cada passo: quem está perto no espaço fica perto na memória, e o cache aguenta 1 milhão.
-// Fora do passo: `amostrar` copia 1.024 boids (medidas do bando e alvo dos predadores) e `achar` + `coletar`, as vizinhas da lupa.
+// Capturado por um predador: pos.w = −1. O passo seguinte o deixa fora da grade, e os vivos ficam juntos no começo dos buffers.
+// Fora do passo: `amostrar` copia 1.024 boids de id seguido (medidas do bando e alvo dos predadores) e `achar` + `coletar`, as vizinhas da lupa.
 const WG = 256;
 const AMOSTRA = 1024;
 const MAX_CAPTURA = 4096;
@@ -18,8 +19,9 @@ struct U {
   sep: f32, ali: f32, coe: f32, ruido: f32,
   medo: f32, meio: f32, abrigo: f32, cap: u32,
   ptr: vec3f, ptrR: f32,
-  ptrS: f32, sel: u32, _a: u32, _b: u32,
-  pred: array<vec4f, 8>,
+  ptrS: f32, sel: u32, base: u32, _b: u32,
+  pred: array<vec4f, 8>, // w: raio da boca; 0 = não está caçando
+  boca: array<vec4f, 8>, // w: quanto cada vizinha confunde o bote
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read_write> pos: array<vec4f>; // w: fase da asa ou da cauda
@@ -34,6 +36,8 @@ struct U {
 @group(0) @binding(10) var<storage, read_write> amostra: array<vec4f>; // pos e vel alternados
 @group(0) @binding(11) var<storage, read_write> alvo: array<vec4f, 2>; // pos e vel do boid da lupa
 @group(0) @binding(12) var<storage, read_write> total_: array<atomic<u32>, 4>;
+struct Captura { id: atomic<u32>, pos: vec4f }; // id + 1; 0 = boca livre
+@group(0) @binding(13) var<storage, read_write> capturas: array<Captura, 8>;
 
 const DT = ${f(F.DT)};
 fn total() -> u32 { return u.cel.x * u.cel.y * u.cel.z; }
@@ -55,7 +59,7 @@ fn sorteio(id: u32, passo: u32) -> f32 {
   if (g.x < total()) { atomicStore(&cnt[g.x], 0u); }
 }
 @compute @workgroup_size(${WG}) fn contar(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= u.n) { return; }
+  if (g.x >= u.n || pos[g.x].w < 0.0) { return; }
   let q = celula(pos[g.x].xyz);
   let c = (q.z * u.cel.y + q.y) * u.cel.x + q.x;
   cellOf[g.x] = c;
@@ -88,7 +92,7 @@ var<workgroup> parcial: array<u32, ${WG}>;
 }
 @compute @workgroup_size(${WG}) fn espalhar(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x;
-  if (i >= u.n) { return; }
+  if (i >= u.n || pos[i].w < 0.0) { return; }
   let s = atomicAdd(&cnt[cellOf[i]], 1u);
   spos[s] = pos[i];
   svel[s] = vel[i];
@@ -120,9 +124,16 @@ fn afastar(p: vec3f, o: vec3f, alcance: f32) -> vec4f {
   return vec4f(d / r, 1.0 - r / alcance);
 }
 
+fn apagar(i: u32) {
+  pos[i] = vec4f(0.0, 0.0, 0.0, -1.0);
+  vel[i] = vec4f(0.0);
+  ids[i] = 0xffffffffu;
+}
+
 @compute @workgroup_size(${WG}) fn regras(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= u.n) { return; }
+  if (i >= start[total()]) { apagar(i); return; } // sobra dos capturados
   let p = spos[i].xyz;
   let v = svel[i].xyz;
   let g = u.g;
@@ -171,8 +182,17 @@ fn afastar(p: vec3f, o: vec3f, alcance: f32) -> vec4f {
   t -= (p - u.W * 0.5) / u.meio * vale * select(vec3f(1.0), vec3f(1.0, 0.3, 1.0), tres) * (g * u.abrigo);
   if (tres) { t.y -= v.y * ${f(F.NIVEL)}; }
 
-  var nv = v + t * DT;
   let id = sids[i];
+  // encostou na boca de um predador que está caçando? Vizinhas confundem o bote. Um por investida.
+  for (var k = 0u; k < u.nPred; k++) {
+    if (afastar(p, u.boca[k].xyz, u.pred[k].w).w > 0.0 && sorteio(id + 104729u, u.passo) * (1.0 + 5.0 * u.boca[k].w * N) < 1.0
+      && atomicCompareExchangeWeak(&capturas[k].id, 0u, id + 1u).exchanged) {
+      capturas[k].pos = vec4f(p, 1.0);
+      apagar(i);
+      return;
+    }
+  }
+  var nv = v + t * DT;
   if (u.ruido > 0.0) {
     let a = sorteio(id, u.passo) * 6.2831853;
     let z = select(0.0, sorteio(id + 7919u, u.passo) * 2.0 - 1.0, tres);
@@ -198,17 +218,18 @@ fn afastar(p: vec3f, o: vec3f, alcance: f32) -> vec4f {
 }
 
 @compute @workgroup_size(${WG}) fn amostrar(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= min(u.n, ${AMOSTRA}u)) { return; }
-  let i = u32(f32(g.x) * f32(u.n) / f32(min(u.n, ${AMOSTRA}u)));
-  amostra[g.x * 2u] = pos[i];
-  amostra[g.x * 2u + 1u] = vel[i];
+  if (g.x >= u.n) { return; }
+  let k = ids[g.x] - u.base; // o mesmo lugar é sempre o mesmo boid: o predador não perde a presa de vista
+  if (k >= ${AMOSTRA}u) { return; }
+  amostra[k * 2u] = pos[g.x];
+  amostra[k * 2u + 1u] = vel[g.x];
 }
 @compute @workgroup_size(${WG}) fn achar(@builtin(global_invocation_id) g: vec3u) {
   if (g.x < u.n && ids[g.x] == u.sel) { alvo[0] = pos[g.x]; alvo[1] = vel[g.x]; }
 }
 @compute @workgroup_size(${WG}) fn coletar(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x;
-  if (i >= u.n || ids[i] == u.sel) { return; }
+  if (i >= u.n || ids[i] == u.sel || pos[i].w < 0.0) { return; }
   let d = perto(pos[i].xyz - alvo[0].xyz);
   if (dot(d, d) >= u.R * u.R) { return; }
   let k = atomicAdd(&total_[0], 1u);
@@ -218,8 +239,8 @@ fn afastar(p: vec3f, o: vec3f, alcance: f32) -> vec4f {
 }
 `;
 const USADOS = {
-  limpar: [0, 5], contar: [0, 1, 4, 5], somar: [0, 5, 6], espalhar: [0, 1, 2, 3, 4, 5, 7, 8, 9], regras: [0, 1, 2, 3, 6, 7, 8, 9],
-  amostrar: [0, 1, 2, 10], achar: [0, 1, 2, 3, 11], coletar: [0, 1, 2, 3, 10, 11, 12],
+  limpar: [0, 5], contar: [0, 1, 4, 5], somar: [0, 5, 6], espalhar: [0, 1, 2, 3, 4, 5, 7, 8, 9], regras: [0, 1, 2, 3, 6, 7, 8, 9, 13],
+  amostrar: [0, 1, 2, 3, 10], achar: [0, 1, 2, 3, 11], coletar: [0, 1, 2, 3, 10, 11, 12],
 };
 
 export function createGpuSim(device, dims, W) {
@@ -228,13 +249,14 @@ export function createGpuSim(device, dims, W) {
   const pipe = Object.fromEntries(Object.keys(USADOS).map((e) => [e, device.createComputePipeline({ layout: 'auto', compute: { module: modulo, entryPoint: e } })]));
   const mk = (size, usage = STORAGE) => device.createBuffer({ size: Math.max(16, size), usage });
   const LER = B.COPY_DST | B.MAP_READ;
-  const uBuf = mk(256, B.UNIFORM | B.COPY_DST), uData = new ArrayBuffer(256), uU = new Uint32Array(uData), uF = new Float32Array(uData);
+  const uBuf = mk(384, B.UNIFORM | B.COPY_DST), uData = new ArrayBuffer(384), uU = new Uint32Array(uData), uF = new Float32Array(uData);
   const amostra = mk(AMOSTRA * 32), leAmostra = mk(AMOSTRA * 32, LER);
   const captura = mk(MAX_CAPTURA * 32), alvo = mk(32), total = mk(16), leCaptura = mk(48 + MAX_CAPTURA * 32, LER);
-  let n = 0, passo = 0, buf = null, grupos = null, cnt = null, start = null, nCel = 0, lendo = false, sel = 0;
+  const bocas = mk(256), leBocas = mk(256, LER);
+  let n = 0, passo = 0, buf = null, grupos = null, cnt = null, start = null, nCel = 0, lendo = false, sel = 0, vendo = false, houve = false;
 
   function ligar() {
-    const r = { 0: uBuf, 1: buf.pos, 2: buf.vel, 3: buf.ids, 4: buf.cellOf, 5: cnt, 6: start, 7: buf.spos, 8: buf.svel, 9: buf.sids, 10: amostra, 11: alvo, 12: total };
+    const r = { 0: uBuf, 1: buf.pos, 2: buf.vel, 3: buf.ids, 4: buf.cellOf, 5: cnt, 6: start, 7: buf.spos, 8: buf.svel, 9: buf.sids, 10: amostra, 11: alvo, 12: total, 13: bocas };
     grupos = Object.fromEntries(Object.keys(pipe).map((nome) => [nome, device.createBindGroup({
       layout: pipe[nome].getBindGroupLayout(0),
       entries: USADOS[nome].map((b) => ({ binding: b, resource: { buffer: nome === 'coletar' && b === 10 ? captura : r[b] } })),
@@ -253,8 +275,8 @@ export function createGpuSim(device, dims, W) {
     uF.set([W[0], W[1], W[2], m.R, m.RS, m.v0, m.cos, m.v0 * F.K, p.separacao * F.SEP, p.alinhamento, p.coesao * F.COE, p.ruido * F.RUIDO, m.medo, m.meio, p.abrigo], 8);
     uU[23] = MAX_FILA[dims];
     uF.set(o ? [...o.pos, o.raio, o.sinal] : [0, 0, 0, 0, 0], 24);
-    uU[29] = sel;
-    p.predadores.forEach((q, k) => uF.set(q.pos, 32 + k * 4));
+    uU[29] = sel; uU[30] = amostras.base;
+    p.predadores.forEach((q, k) => { uF.set([...q.pos, q.boca.raio], 32 + k * 4); uF.set([...q.boca.pos, p.caca[k].confusao], 64 + k * 4); });
     device.queue.writeBuffer(uBuf, 0, uData);
     return { gN: Math.ceil(n / WG), gT: Math.ceil(T / WG) };
   }
@@ -264,40 +286,65 @@ export function createGpuSim(device, dims, W) {
     pass.end();
   }
 
+  const amostras = { n: 0, pos: new Float32Array(AMOSTRA * 4), vel: new Float32Array(AMOSTRA * 4), base: 0, passo: 0, lida: 0, visto: 0 };
   return {
     get count() { return n; },
     get buf() { return buf; },
-    amostra: { n: 0, pos: new Float32Array(AMOSTRA * 4), vel: new Float32Array(AMOSTRA * 4) },
+    amostra: amostras,
     reset(count, estado) {
       if (buf) for (const b of Object.values(buf)) b.destroy();
-      n = count; passo = 0;
+      n = count;
       buf = { pos: mk(n * 16), vel: mk(n * 16), ids: mk(n * 4), cellOf: mk(n * 4), spos: mk(n * 16), svel: mk(n * 16), sids: mk(n * 4) };
       device.queue.writeBuffer(buf.pos, 0, estado.pos);
       device.queue.writeBuffer(buf.vel, 0, estado.vel);
       device.queue.writeBuffer(buf.ids, 0, Uint32Array.from({ length: n }, (_, i) => i));
-      this.amostra.n = 0;
+      device.queue.writeBuffer(bocas, 0, new Uint32Array(64));
+      amostras.n = amostras.base = 0;
       cnt?.destroy(); start?.destroy(); cnt = start = null; nCel = 0;
     },
     passo(p) {
       const { gN, gT } = escrever(p), enc = device.createCommandEncoder();
+      p.predadores.forEach((o, k) => { houve = true; if (o.limpar) { o.limpar = false; device.queue.writeBuffer(bocas, k * 32, new Uint32Array(8)); } });
       rodar(enc, [['limpar', gT], ['contar', gN], ['somar', 1], ['espalhar', gN], ['regras', gN]]);
       device.queue.submit([enc.finish()]);
-      passo++;
+      amostras.passo = ++passo;
     },
-    // pede uma amostra nova; chega alguns quadros depois em `amostra`
-    amostrar(p) {
+    // quem foi capturado até aqui; a resposta chega alguns quadros depois, um aviso por boca ocupada
+    verCapturas(aoCapturar) {
+      if (vendo || !houve) return;
+      vendo = true;
+      const enc = device.createCommandEncoder(), origem = buf, ate = passo;
+      enc.copyBufferToBuffer(bocas, 0, leBocas, 0, 256);
+      device.queue.submit([enc.finish()]);
+      leBocas.mapAsync(GPUMapMode.READ).then(() => {
+        const bruto = leBocas.getMappedRange().slice(0), I = new Uint32Array(bruto), P = new Float32Array(bruto);
+        leBocas.unmap();
+        vendo = false;
+        if (origem !== buf) return;
+        for (let k = 0; k < 8; k++) if (I[k * 8]) aoCapturar(k, I[k * 8] - 1, P.subarray(k * 8 + 4, k * 8 + 7));
+        amostras.visto = ate;
+      }, () => {});
+    },
+    // pede uma amostra nova; chega alguns quadros depois em `amostra`. `vivos`: fração do bando que não foi capturada
+    amostrar(p, vivos) {
       if (lendo || !n) return;
       lendo = true;
-      escrever(p);
-      const enc = device.createCommandEncoder(), origem = buf, k = Math.min(n, AMOSTRA);
-      rodar(enc, [['amostrar', AMOSTRA / WG]]);
+      const { gN } = escrever(p), enc = device.createCommandEncoder(), origem = buf, { base } = amostras, k = Math.min(n - base, AMOSTRA), feita = passo;
+      enc.clearBuffer(amostra);
+      rodar(enc, [['amostrar', gN]]);
       enc.copyBufferToBuffer(amostra, 0, leAmostra, 0, k * 32);
       device.queue.submit([enc.finish()]);
       leAmostra.mapAsync(GPUMapMode.READ).then(() => {
         const d = new Float32Array(leAmostra.getMappedRange());
         if (origem === buf) {
-          for (let i = 0; i < k; i++) { this.amostra.pos.set(d.subarray(i * 8, i * 8 + 4), i * 4); this.amostra.vel.set(d.subarray(i * 8 + 4, i * 8 + 8), i * 4); }
-          this.amostra.n = k;
+          let nela = 0;
+          for (let i = 0; i < k; i++) {
+            amostras.pos.set(d.subarray(i * 8, i * 8 + 4), i * 4); amostras.vel.set(d.subarray(i * 8 + 4, i * 8 + 8), i * 4);
+            if (d[i * 8 + 4] || d[i * 8 + 5] || d[i * 8 + 6]) nela++; else amostras.pos[i * 4 + 3] = -1; // ninguém escreveu ali: capturado
+          }
+          amostras.n = k; amostras.lida = feita;
+          // os predadores só escolhem presas da amostra: gasta demais, passa para o próximo trecho do bando
+          if (nela < k * vivos * 0.5) { amostras.base = (base + AMOSTRA) % n; if (amostras.base < AMOSTRA) amostras.base = 0; amostras.n = 0; }
         }
         leAmostra.unmap();
         lendo = false;
@@ -322,7 +369,7 @@ export function createGpuSim(device, dims, W) {
       for (let i = 0; i < k; i++) { P.set(d.subarray(i * 8, i * 8 + 4), i * 4); V.set(d.subarray(i * 8 + 4, i * 8 + 8), i * 4); }
       return buf === origem && id < n ? { P, V } : null;
     },
-    // tudo de volta para a CPU, na ordem dos ids: para achar o boid clicado e conferir contra boids.js
+    // tudo de volta para a CPU, na ordem dos ids (capturados: w = −1): para achar o boid clicado e conferir contra boids.js
     async ler() {
       const enc = device.createCommandEncoder(), k = n, tmp = mk(k * 36, LER);
       enc.copyBufferToBuffer(buf.pos, 0, tmp, 0, k * 16);
@@ -332,13 +379,14 @@ export function createGpuSim(device, dims, W) {
       await tmp.mapAsync(GPUMapMode.READ);
       const bruto = tmp.getMappedRange(), P = new Float32Array(bruto, 0, k * 4), V = new Float32Array(bruto, k * 16, k * 4), I = new Uint32Array(bruto, k * 32, k);
       const pos = new Float32Array(k * 4), vel = new Float32Array(k * 4);
-      for (let s = 0; s < k; s++) { pos.set(P.subarray(s * 4, s * 4 + 4), I[s] * 4); vel.set(V.subarray(s * 4, s * 4 + 4), I[s] * 4); }
+      for (let s = 3; s < k * 4; s += 4) pos[s] = -1;
+      for (let s = 0; s < k; s++) if (I[s] < k) { pos.set(P.subarray(s * 4, s * 4 + 4), I[s] * 4); vel.set(V.subarray(s * 4, s * 4 + 4), I[s] * 4); }
       tmp.destroy();
       return { pos, vel };
     },
     dispose() {
       if (buf) for (const b of Object.values(buf)) b.destroy();
-      for (const b of [uBuf, amostra, leAmostra, captura, alvo, total, leCaptura, cnt, start]) b?.destroy();
+      for (const b of [uBuf, amostra, leAmostra, captura, alvo, total, leCaptura, bocas, leBocas, cnt, start]) b?.destroy();
     },
   };
 }

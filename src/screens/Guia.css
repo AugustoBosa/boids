@@ -19,6 +19,9 @@
 .guia-chaves .c-sep .cor { color: var(--sep); } .guia-chaves .c-ali .cor { color: var(--ali); } .guia-chaves .c-coe .cor { color: var(--coe); }
 .guia-faixa { display: grid; gap: 4px; }
 .guia-faixa > span { display: flex; justify-content: space-between; font-weight: 600; }
+/* no lado do texto, uma etapa por linha */
+.guia-caca { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; color: var(--text-2); }
+.guia-caca strong { color: var(--text); }
 .guia-ordem { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
 .guia-ordem strong { font-size: 2.2rem; line-height: 1; color: var(--accent); min-width: 4ch; }
 

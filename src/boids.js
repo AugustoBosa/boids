@@ -165,11 +165,13 @@ export function passo(e, p) {
   const c = (v, w, k) => Math.max(0, Math.min(k - 1, Math.floor((v / w) * k)));
   ini.fill(0, 0, T + 1);
   for (let i = 0; i < n; i++) {
+    if (pos[i * 4 + 3] < 0) continue; // capturado: fora da grade, ninguém mais o enxerga
     const k = (cel[i] = (c(pos[i * 4 + 2], W[2], cz) * cy + c(pos[i * 4 + 1], W[1], cy)) * cx + c(pos[i * 4], W[0], cx));
     ini[k + 1]++;
   }
   for (let k = 0; k < T; k++) { prox[k] = ini[k]; ini[k + 1] += ini[k]; }
   for (let i = 0; i < n; i++) {
+    if (pos[i * 4 + 3] < 0) continue;
     const s = prox[cel[i]]++;
     for (let d = 0; d < 4; d++) { P[s * 4 + d] = pos[i * 4 + d]; V[s * 4 + d] = vel[i * 4 + d]; }
     ID[s] = i;
@@ -180,7 +182,7 @@ export function passo(e, p) {
     const salto = Math.ceil((b - a) / cap);
     somar(P, V, a + (s % salto), b, salto, s, m, W, p.volta, dims);
   };
-  for (let s = 0; s < n; s++) {
+  for (let s = 0, vivos = ini[T]; s < vivos; s++) {
     const ix = c(P[s * 4], W[0], cx), iy = c(P[s * 4 + 1], W[1], cy), iz = c(P[s * 4 + 2], W[2], cz);
     zerar();
     for (let dz = -oz; dz <= oz; dz++) {
@@ -196,9 +198,21 @@ export function passo(e, p) {
       }
     }
     fechar(FF, P, V, s, p, m, dims, W);
-    mover(e, ID[s], P, V, s, FF, m, p);
+    if (!capturado(e, ID[s], P, s, FF.n, p, dims, W)) mover(e, ID[s], P, V, s, FF, m, p);
   }
   e.passo++;
+}
+
+// encostou na boca de um predador que está caçando? Vizinhas confundem o bote. Um por investida.
+function capturado(e, i, P, s, vizinhas, p, dims, W) {
+  return p.predadores.some(({ boca }, k) => {
+    if (!boca?.raio || !afastar(P, s, boca.pos, boca.raio, p, dims, W) || sorteio(i + 104729, e.passo) * (1 + 5 * p.caca[k].confusao * vizinhas) >= 1) return false;
+    boca.raio = 0;
+    e.aoCapturar(k, i, P.slice(s * 4, s * 4 + 3));
+    e.pos.fill(0, i * 4, i * 4 + 4); e.vel.fill(0, i * 4, i * 4 + 4);
+    e.pos[i * 4 + 3] = -1;
+    return true;
+  });
 }
 
 function mover(e, i, P, V, s, f, m, p) {
@@ -229,22 +243,29 @@ function mover(e, i, P, V, s, f, m, p) {
 }
 const Q = [0, 0, 0], NV = [0, 0, 0];
 
+// ids de quem já foi capturado
+export const capturadosEm = (pos) => { const s = new Set(); for (let i = 0; i * 4 < pos.length; i++) if (pos[i * 4 + 3] < 0) s.add(i); return s; };
+
 // Medidas do bando a partir de uma amostra (4 valores por boid).
-// ordem: 0 = cada um para um lado, 1 = todos na mesma direção. giro: 1 = todos em roda em volta do centro.
+// Capturados (pos.w < 0) não contam. ordem: 0 = cada um para um lado, 1 = todos na mesma direção. giro: 1 = todos em roda em volta do centro.
 export function medir(pos, vel, n) {
-  let ox = 0, oy = 0, oz = 0;
+  let ox = 0, oy = 0, oz = 0, vivos = 0;
   const c = [0, 0, 0];
   for (let i = 0; i < n; i++) {
+    if (pos[i * 4 + 3] < 0) continue;
+    vivos++;
     const m = Math.hypot(vel[i * 4], vel[i * 4 + 1], vel[i * 4 + 2]) || 1;
     ox += vel[i * 4] / m; oy += vel[i * 4 + 1] / m; oz += vel[i * 4 + 2] / m;
-    for (let d = 0; d < 3; d++) c[d] += pos[i * 4 + d] / n;
+    for (let d = 0; d < 3; d++) c[d] += pos[i * 4 + d];
   }
+  if (!vivos) return { ordem: 0, giro: 0 };
   const L = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    const r = [0, 1, 2].map((d) => pos[i * 4 + d] - c[d]), v = [0, 1, 2].map((d) => vel[i * 4 + d]), k = Math.hypot(...r) * Math.hypot(...v) || 1;
+    if (pos[i * 4 + 3] < 0) continue;
+    const r = [0, 1, 2].map((d) => pos[i * 4 + d] - c[d] / vivos), v = [0, 1, 2].map((d) => vel[i * 4 + d]), k = Math.hypot(...r) * Math.hypot(...v) || 1;
     L[0] += (r[1] * v[2] - r[2] * v[1]) / k; L[1] += (r[2] * v[0] - r[0] * v[2]) / k; L[2] += (r[0] * v[1] - r[1] * v[0]) / k;
   }
-  return { ordem: n ? Math.hypot(ox, oy, oz) / n : 0, giro: n ? Math.hypot(...L) / n : 0 };
+  return { ordem: Math.hypot(ox, oy, oz) / vivos, giro: Math.hypot(...L) / vivos };
 }
 
 // quem o boid enxerga (índices em P): a menos de R e dentro do ângulo de visão

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { ANIMAIS, malha } from './animais.js';
-import { criarEstado, medidas, passo } from './boids.js';
+import { capturadosEm, criarEstado, medidas, passo } from './boids.js';
 import { createCamera } from './camera.js';
 import { COMUM } from './cena.js';
-import { MAX_PREDADORES } from './predadores.js';
+import { MAX_PREDADORES, moverPredadores, registrar, tamanhoPredador } from './predadores.js';
 
 // Motor de reserva, sem WebGPU: física em JS e desenho em WebGL (Three.js), com a mesma aparência e a mesma interface.
 const VS = `${COMUM}
@@ -22,7 +22,7 @@ void main() {
   vN = f * n.x + u * n.y + l * n.z;
   vCor = mix(mix(cor, corFixa.rgb, corFixa.a), rumo(f, tres, dalt) * (0.55 + 0.45 * dot(cor, vec3(0.34))), usaRumo);
   vId = iId;
-  gl_Position = vp * vec4(vP, 1.0);
+  gl_Position = iPos.w < 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vp * vec4(vP, 1.0); // capturado: fora da tela
   gl_Position.z = mix(gl_Position.z, -0.98 * gl_Position.w, 0.9 * vMeu);
 }`;
 const FS = `${COMUM}
@@ -72,7 +72,7 @@ export function createCpuMotor(canvas, dims, W) {
   }
 
   let e = criarEstado(1, dims, W), ms = 0, montado = '', lupa = null;
-  const pPos = new Float32Array(MAX_PREDADORES * 4), pVel = new Float32Array(MAX_PREDADORES * 4), amostra = { n: 0, pos: null, vel: null };
+  const pPos = new Float32Array(MAX_PREDADORES * 4), pVel = new Float32Array(MAX_PREDADORES * 4), amostra = { n: 0, pos: null, vel: null, base: 0, passo: 0, lida: 0, visto: Infinity };
   const inicio = performance.now();
 
   function vista(c, w, h, neblina, apaga) {
@@ -108,10 +108,10 @@ export function createCpuMotor(canvas, dims, W) {
     comuns.amb.value = animal.ambiente;
     comuns.tempo.value = p.paused ? 0 : (performance.now() - inicio) / 1000;
     comuns.dalt.value = p.daltonico ? 1 : 0;
-    for (const [mesh, a, tam] of [[mBoid, animal, m.corpo], [mPred, animal.predador, Math.max(m.corpo / p.tamanho, 0.011)]]) {
+    for (const [mesh, a, tam] of [[mBoid, animal, m.corpo * animal.corpo], [mPred, animal.predador, tamanhoPredador(p, m)]]) {
       const u = mesh.material.uniforms;
       u.anim.value.set(...a.anim); u.corFixa.value.set(...(a.cor ?? [0, 0, 0]), a.cor ? 1 : 0);
-      u.tam.value = tam * a.corpo; u.lateral.value = a.lateral ? 1 : 0;
+      u.tam.value = tam; u.lateral.value = a.lateral ? 1 : 0;
       u.sel.value = mesh === mBoid && foco ? p.sel : -1;
       u.usaRumo.value = mesh === mBoid && p.corRumo ? 1 : 0; u.atraso.value = mesh === mBoid ? p.atraso ?? 0 : 0;
     }
@@ -140,23 +140,26 @@ export function createCpuMotor(canvas, dims, W) {
       const a = e;
       e = { ...a, n, pos: new Float32Array(n * 4), vel: new Float32Array(n * 4) };
       for (let i = 0; i < n; i++) { const j = Math.floor((i * a.n) / n) * 4; e.pos.set(a.pos.subarray(j, j + 4), i * 4); e.vel.set(a.vel.subarray(j, j + 4), i * 4); }
+      return capturadosEm(e.pos);
     },
     esperar: () => new Promise((r) => setTimeout(r)),
     frame(p, passos, foco) {
       const t0 = performance.now();
-      for (let k = 0; k < passos; k++) passo(e, p);
-      draw(p, foco);
+      const m = medidas(p, e.n, dims, W);
       amostra.n = e.n; amostra.pos = e.pos; amostra.vel = e.vel;
+      e.aoCapturar = (k, id, pos) => registrar(p, k, id, pos);
+      for (let k = 0; k < passos; k++) { passo(e, p); moverPredadores(p, amostra, m, dims, W); }
+      draw(p, foco);
       if (passos) ms = (performance.now() - t0) / passos;
       return true;
     },
     async capturar(p, id) {
-      if (id >= e.n) return null;
+      if (id >= e.n || e.pos[id * 4 + 3] < 0) return null;
       const R = medidas(p, e.n, dims, W).R, idx = [id];
       for (let i = 0; i < e.n; i++) {
         let d2 = 0;
         for (let d = 0; d < dims; d++) { let x = Math.abs(e.pos[i * 4 + d] - e.pos[id * 4 + d]); if (p.volta) x = Math.min(x, W[d] - x); d2 += x * x; }
-        if (i !== id && d2 < R * R) idx.push(i);
+        if (i !== id && e.pos[i * 4 + 3] >= 0 && d2 < R * R) idx.push(i);
       }
       const junta = (v) => Float32Array.from(idx.flatMap((i) => [...v.subarray(i * 4, i * 4 + 4)]));
       return { P: junta(e.pos), V: junta(e.vel) };

@@ -2,7 +2,7 @@ import { ANIMAIS, malha } from '../animais.js';
 import { COMUM, wgsl } from '../cena.js';
 import { createCamera } from '../camera.js';
 import { medidas } from '../boids.js';
-import { MAX_PREDADORES } from '../predadores.js';
+import { MAX_PREDADORES, tamanhoPredador } from '../predadores.js';
 
 // Desenho WebGPU: lê posições e velocidades direto dos buffers da simulação, sem passar pela CPU.
 // Antes de desenhar, um despacho (`separar`) descarta quem está fora da tela e divide os boids em 3 listas pelo tamanho na
@@ -34,7 +34,7 @@ struct Args { idx: u32, inst: atomic<u32>, a: u32, b: u32, c: u32 };
 @group(0) @binding(6) var<storage, read_write> args: array<Args, 3>;
 @compute @workgroup_size(${WG}) fn separar(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x;
-  if (i >= v.n) { return; }
+  if (i >= v.n || pos[i].w < 0.0) { return; } // capturado
   let q = v.vp * vec4f(pos[i].xyz, 1.0);
   let folga = v.tam * v.proj / max(q.w, 0.001) / min(v.tela.x, v.tela.y) * 2.0;
   if (q.w <= 0.0 || abs(q.x) > q.w * (1.0 + folga) || abs(q.y) > q.w * (1.0 + folga) || q.z > q.w) { return; }
@@ -215,7 +215,7 @@ export function createGpuRenderer(device, canvas, dims, W, sim) {
         device.queue.writeBuffer(pred.pos, 0, Float32Array.from(lista.flatMap((o) => [...o.pos, o.fase])));
         device.queue.writeBuffer(pred.vel, 0, Float32Array.from(lista.flatMap((o) => [...o.vel, o.rolo])));
       }
-      const tamPred = Math.max(m.corpo / p.tamanho, 0.011) * animal.predador.corpo;
+      const tamPred = tamanhoPredador(p, m);
       const vista = (v, c, largura, altura, neblina, minPx, apaga) => {
         const extra = { w: largura, h: altura, tempo, neblina, minPx, atraso: p.atraso ?? 0, rumo: p.corRumo ? 1 : 0, sel: foco ? p.sel : -1, apaga };
         escrever(v.uBoid, c, altura, animal, p, m.corpo * animal.corpo, extra);

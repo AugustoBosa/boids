@@ -107,6 +107,7 @@ export function createCamera(canvas, dims, W, webgpu) {
       const w = cam.paraMundo(clientX, clientY), r2 = perto * perto;
       let melhor = -1, menor = Infinity;
       for (let i = 0; i * 4 < pos.length; i++) {
+        if (pos[i * 4 + 3] < 0) continue; // capturado
         let nota;
         if (is3d) {
           v.set(pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2]);

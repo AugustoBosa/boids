@@ -1,4 +1,5 @@
-import { criarEstado } from '../boids.js';
+import { capturadosEm, criarEstado, medidas } from '../boids.js';
+import { moverPredadores, registrar } from '../predadores.js';
 import { createGpuSim } from './sim.js';
 import { createGpuRenderer } from './render.js';
 
@@ -35,13 +36,16 @@ export function createGpuMotor(device, canvas, dims, W) {
         e.pos.set(pos.subarray(j, j + 4), i * 4); e.vel.set(vel.subarray(j, j + 4), i * 4);
       }
       sim.reset(n, e);
+      return capturadosEm(e.pos);
     },
     // false = pulado: a placa ainda não terminou o quadro anterior
     frame(p, passos, foco, forcar = false) {
       if (ocupada && !forcar) return false;
       const t0 = performance.now();
-      for (let k = 0; k < passos; k++) sim.passo(p);
-      if (quadro++ % 6 === 0) sim.amostrar(p);
+      const m = medidas(p, sim.count, dims, W);
+      for (let k = 0; k < passos; k++) { sim.passo(p); moverPredadores(p, sim.amostra, m, dims, W); }
+      sim.verCapturas((k, id, pos) => registrar(p, k, id, pos));
+      if (quadro++ % 6 === 0) sim.amostrar(p, 1 - p.mortos.size / sim.count);
       render.draw(p, foco);
       ocupada = true;
       device.queue.onSubmittedWorkDone().then(() => { ocupada = false; if (passos) ms = (performance.now() - t0) / Math.max(1, passos); }, () => {});

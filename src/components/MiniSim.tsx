@@ -5,15 +5,18 @@ import { criarEstado, forcasDe, medidas, medir, passo, quemVe } from '../boids.j
 import { prepararCanvas } from '../tela'
 import { criarRitmo } from '../velocidade.js'
 import { PADRAO } from '../params.js'
-import type { NomeAnimal, Params } from '../useSimulador'
+import { marcarCaptura, envelhecer } from '../caca'
+import { CACA, ajustarPredadores, moverPredadores, registrar, tamanhoPredador, zerarCaca } from '../predadores.js'
+import type { Caca, NomeAnimal, Params } from '../useSimulador'
 
 // Simulação pequena em 2D, na CPU e em canvas 2D: a mesma física do simulador, para o Guia e os cartões. Para fora da tela.
 type Regras = Partial<Pick<Params, 'separacao' | 'alinhamento' | 'coesao' | 'raio' | 'angulo' | 'ruido' | 'abrigo' | 'volta' | 'roda'>>
 type Props = {
   regras?: Regras; animal?: NomeAnimal; count?: number; tamanho?: number; velocidade?: number; pausado?: boolean; label?: string
   predador?: boolean // o cursor (ou um passeio automático) é um predador
+  cacar?: Partial<Caca> // um predador de verdade, com estas regras
   marcar?: 'sep' | 'ali' | 'coe' | 'visao' | 'tudo' // destaca um boid e mostra a regra dele
-  aoMedir?: (m: { ordem: number; giro: number }) => void
+  aoMedir?: (m: { ordem: number; giro: number; capturas: number }) => void
 }
 export const FUNDOS = ['linear-gradient(#2a7f8c, #06283f 70%)', 'linear-gradient(#2b3468, #b8606a 70%, #f39a5b)', 'linear-gradient(#0b1030, #433b6e)', 'linear-gradient(#4d93a8, #c9c98c)', 'linear-gradient(#17273d, #0a1320)']
 const TINTA: Record<NomeAnimal, string> = { peixe: '#cfeaf2', estorninho: '#140f22', morcego: '#d9a78a', abelha: '#2c1a08', dardo: '#eaf1fb' }
@@ -25,15 +28,31 @@ const ave = new Path2D('M.5 0C.35-.1.1-.1-.2-.05L-.5-.1V.1L-.2.05C.1.1.35.1.5 0Z
 const asas = new Path2D('M.2 0 .05-.8-.22-.45-.1 0-.22.45.05.8Z')
 const seta = new Path2D('M.5 0-.5-.28-.32 0-.5.28Z')
 
-export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, velocidade = 1, pausado, label, predador, marcar, aoMedir }: Props) {
+export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, velocidade = 1, pausado, label, predador, cacar, marcar, aoMedir }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const vivas = useRef({ regras, velocidade, pausado, aoMedir, animal, marcar })
-  vivas.current = { regras, velocidade, pausado, aoMedir, animal, marcar }
+  const vivas = useRef({ regras, velocidade, pausado, aoMedir, animal, marcar, cacar })
+  vivas.current = { regras, velocidade, pausado, aoMedir, animal, marcar, cacar }
   useEffect(() => {
     const cv = ref.current!, ritmo = criarRitmo()
     const W = [Math.max(0.4, Math.min(3.2, cv.clientWidth / Math.max(1, cv.clientHeight))), 1, 1]
-    const p = { ...PADRAO, tamanho, predadores: [] as object[], ponteiro: null as { pos: number[]; raio: number; sinal: number } | null, ...regras }
+    const caca = !!vivas.current.cacar
+    const p = { ...PADRAO, tamanho, animal: vivas.current.animal, predadores: [] as Params['predadores'], caca: [{ ...CACA, ...cacar }], mortos: new Set<number>(), eventos: [] as Params['eventos'], capturas: 0, ponteiro: null as { pos: number[]; raio: number; sinal: number } | null, ...regras }
     let e = criarEstado(count, 2, W, count + 7, p.roda), raf = 0, antes = 0, visivel = false, t = 0, lido = 0, mao = false, roda = p.roda
+    // depois de perder metade do bando, recomeça
+    const comecar = () => {
+      e = criarEstado(count, 2, W, count + 7, p.roda)
+      Object.assign(e, { aoCapturar: (k: number, id: number, pos: number[]) => registrar(p, k, id, pos) })
+      zerarCaca(p)
+    }
+    if (caca) { ajustarPredadores(p.predadores, 1, 2, W); comecar() }
+    const avancar = (n: number) => {
+      const m = medidas(p, count, 2, W)
+      for (let q = 0; q < n; q++) {
+        passo(e, p)
+        if (caca) moverPredadores(p, { n: count, pos: e.pos, vel: e.vel, base: 0, passo: 0, lida: 0, visto: Infinity }, m, 2, W)
+      }
+      if (p.mortos.size > count / 2) comecar()
+    }
     const desenhar = () => {
       const { animal, marcar } = vivas.current, { ctx, d, w, h } = prepararCanvas(cv), k = h
       const m = medidas(p, count, 2, W), L = m.corpo * k * ANIMAIS[animal].corpo, ox = (w - W[0] * k) / 2
@@ -51,6 +70,7 @@ export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, 
       }
       const vistos = new Set(ve), comAsa = ANIMAIS[animal].anim[1] > 0, forma = animal === 'dardo' ? seta : comAsa ? ave : corpo
       for (let i = 0; i < count; i++) {
+        if (e.pos[i * 4 + 3] < 0) continue
         const [x, y] = tela(e.pos[i * 4], e.pos[i * 4 + 1]), vx = e.vel[i * 4], vy = e.vel[i * 4 + 1], v = Math.hypot(vx, vy) || 1, s = L * (marcar && i === 0 ? 1.5 : 1), co = (vx / v) * s, se = (-vy / v) * s
         ctx.globalAlpha = marcar && i && !vistos.has(i) ? 0.45 : 1
         ctx.setTransform(co * d, se * d, -se * d, co * d, x * d, y * d)
@@ -66,8 +86,14 @@ export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, 
         }
         ctx.fill(forma)
       }
-      ctx.setTransform(d, 0, 0, d, 0, 0)
       ctx.globalAlpha = 1
+      for (const o of p.predadores) {
+        const [x, y] = tela(o.pos[0], o.pos[1]), v = Math.hypot(o.vel[0], o.vel[1]) || 1, s = tamanhoPredador(p, m) * k, co = (o.vel[0] / v) * s, se = (-o.vel[1] / v) * s
+        ctx.setTransform(co * d, se * d, -se * d, co * d, x * d, y * d)
+        ctx.fillStyle = c.medo; ctx.fill(corpo)
+      }
+      ctx.setTransform(d, 0, 0, d, 0, 0)
+      for (const v of p.eventos) marcarCaptura(ctx, ...tela(v.pos[0], v.pos[1]), v.idade, c.medo)
       if (p.ponteiro) {
         const [x, y] = tela(p.ponteiro.pos[0], p.ponteiro.pos[1])
         ctx.strokeStyle = c.medo; ctx.lineWidth = 2; ctx.setLineDash([6, 5])
@@ -94,22 +120,24 @@ export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, 
       if (!visivel) return void (antes = agora)
       const v = vivas.current
       Object.assign(p, v.regras)
+      Object.assign(p.caca[0], v.cacar)
       if (p.roda !== roda) { roda = p.roda; e = criarEstado(count, 2, W, count + 7, roda) }
       const { passos } = ritmo.quadro(agora - (antes || agora), v.velocidade, !!v.pausado)
+      envelhecer(p, v.pausado ? 0 : Math.min(0.1, (agora - (antes || agora)) / 1000))
       antes = agora
       if (predador && !mao) {
         t += passos / 60
         p.ponteiro = { pos: [W[0] * (0.5 + 0.36 * Math.sin(t * 0.55)), 0.5 + 0.3 * Math.sin(t * 0.83), 0], raio: 0.22, sinal: -1 }
       }
-      for (let q = 0; q < passos; q++) passo(e, p)
+      avancar(passos)
       ritmo.feito(passos, v.velocidade)
       desenhar()
-      if (v.aoMedir && agora - lido > 250) { lido = agora; v.aoMedir(medir(e.pos, e.vel, count)) }
+      if (v.aoMedir && agora - lido > 250) { lido = agora; v.aoMedir({ ...medir(e.pos, e.vel, count), capturas: p.capturas }) }
     }
     const olho = new IntersectionObserver(([x]) => { visivel = x.isIntersecting })
     olho.observe(cv)
     // começa com o bando já formado: parado também mostra o efeito
-    for (let q = 0; q < (acesso.movimento ? 240 : 60); q++) passo(e, p)
+    avancar(acesso.movimento ? 240 : 60)
     desenhar()
     raf = requestAnimationFrame(quadro)
     const mover = (x: PointerEvent) => { const r = cv.getBoundingClientRect(); mao = true; p.ponteiro = { pos: [(x.clientX - r.left - (r.width - W[0] * r.height) / 2) / r.height, 1 - (x.clientY - r.top) / r.height, 0], raio: 0.22, sinal: -1 } }

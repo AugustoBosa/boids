@@ -9,7 +9,7 @@ import { Modelo } from '../components/Modelo'
 import { estadoDoBando } from '../components/Placar'
 import { ANIMAIS } from '../animais.js'
 import { MAX_GPU } from '../params.js'
-import { ANIMAL, REGRA } from '../textos'
+import { ANIMAL, CACA, REGRA } from '../textos'
 import type { NomeAnimal } from '../useSimulador'
 import './Guia.css'
 
@@ -39,6 +39,9 @@ export function Guia() {
   const [raio, setRaio] = useState(0.2)
   const [acaso, setAcaso] = useState(0.05)
   const [medida, setMedida] = useState({ ordem: 0, giro: 0 })
+  const [rapidez, setRapidez] = useState(2)
+  const [confusao, setConfusao] = useState(0.2)
+  const [capturas, setCapturas] = useState(0)
   const regras = Object.fromEntries(REGRAS.map(([k, , v]) => [k, ligadas[k] ? v : 0]))
   const sem = REGRAS.filter(([k]) => !ligadas[k])
   const efeito = sem.length === 0 ? tr('As três juntas: um bando que anda unido sem ninguém bater.', 'All three together: a group that moves as one without anyone colliding.')
@@ -55,7 +58,8 @@ export function Guia() {
     [tr('Assuste um cardume', 'Scare a school'), tr('Use o botão direito, ou Shift + botão direito em 3D, no meio dos peixes. Veja o vazio se abrir e o cardume se fechar atrás.', 'Use the right button, or Shift + right button in 3D, in the middle of the fish. Watch the gap open and the school close behind it.'), '#/sim?d=2&f=bando&e=peixe'],
     [tr('Quebre o alinhamento', 'Break the alignment'), tr('Baixe o Alinhamento até zero e acompanhe a Ordem do bando cair. Suba de novo e veja quanto tempo ela leva para voltar.', 'Lower Alignment to zero and watch the Group order fall. Raise it again and see how long it takes to come back.'), '#/sim?d=2&f=migracao&e=estorninho'],
     [tr('Entre na roda', 'Join the mill'), tr('Ligue a Lupa, clique num peixe e aperte Seguir. A câmera vai junto com ele em volta do vazio.', 'Turn on the Magnifier, click a fish and press Follow. The camera goes along with it around the empty center.'), '#/sim?d=3&f=roda&e=peixe'],
-    [tr('Solte os falcões', 'Release the falcons'), tr('Em Ajustes finos, mude o número de predadores. Repare que quem foge primeiro avisa os outros só por mudar de rumo.', 'In Fine tuning, change the number of predators. Notice that the first to flee warns the others just by turning.'), '#/sim?d=3&f=panico&e=estorninho'],
+    [tr('Solte os falcões', 'Release the falcons'), tr('Em Predadores, dê regras diferentes a cada falcão e veja quem captura mais. O número na cena é o mesmo do painel.', 'In Predators, give each falcon different rules and see which one catches more. The number in the scene is the same as in the panel.'), '#/sim?d=3&f=panico&e=estorninho'],
+    [tr('Ache o bando mais seguro', 'Find the safest group'), tr('Acelere para 10x, espere 1 minuto da simulação e troque a formação. A lista em Predadores mostra qual perdeu menos animais.', 'Speed up to 10x, wait 1 simulation minute and change the formation. The list in Predators shows which one lost fewer animals.'), '#/sim?d=2&f=bando&e=peixe&n=1500&p=3&x=2_1_0.6_4_3_0.2_perto'],
     [tr('Encha o céu', 'Fill the sky'), tr('Em Controles, suba a Quantidade aos poucos. Com a placa de vídeo dá para chegar a {n}.', 'In Controls, raise the Amount little by little. With the graphics card you can reach {n}.', { n: num(MAX_GPU) }), '#/sim?d=3&f=grupos&e=estorninho&n=50000'],
   ]
   const recursos = [
@@ -116,6 +120,18 @@ export function Guia() {
       <Bloco inverso titulo={tr('A fuga em conjunto', 'Escaping together')} vista={<MiniSim predador count={260} tamanho={1.2} pausado={parado} regras={{ coesao: 1.2, raio: 0.14 }} label={tr('Cardume fugindo de um predador', 'School fleeing from a predator')} />}>
         <p>{tr('Quem vê o predador vira na hora. Os vizinhos copiam a virada pelo alinhamento, e o susto atravessa o bando mais rápido do que o próprio predador.', 'Whoever sees the predator turns at once. The neighbors copy the turn through alignment, and the scare crosses the group faster than the predator itself.')}</p>
         <p className="guia-dica">{tr('Passe o cursor ou o dedo sobre a água: o predador é você.', 'Move the cursor or your finger over the water: the predator is you.')}</p>
+      </Bloco>
+
+      <Bloco titulo={tr('Como os predadores caçam', 'How the predators hunt')} vista={<MiniSim cacar={{ velocidade: rapidez, confusao }} count={200} tamanho={1.2} pausado={parado} regras={{ raio: 0.14 }} aoMedir={(m) => setCapturas(m.capturas)} label={tr('Predador perseguindo um cardume; cada captura abre um anel com −1', 'Predator chasing a school; each catch opens a ring with −1')} />}>
+        <ol className="guia-caca">
+          <li><strong>{tr('Escolhe.', 'It picks.')}</strong> {tr('Entre as presas que enxerga, vai na mais perto, na mais isolada ou em qualquer uma.', 'Among the prey it can see, it goes for the closest, the most isolated or any of them.')}</li>
+          <li><strong>{tr('Persegue.', 'It chases.')}</strong> {tr('Corre atrás dela até o fôlego acabar. Se outra encostar na boca antes, serve.', 'It runs after it until its stamina ends. If another one touches its mouth first, that one will do.')}</li>
+          <li><strong>{tr('Captura.', 'It catches.')}</strong> {tr('Um anel com −1 marca o lugar, e o animal sai do bando. Muitas vizinhas em volta confundem o predador, e o bote pode falhar.', 'A ring with −1 marks the spot, and the animal leaves the group. Many neighbors around confuse the predator, and the strike can fail.')}</li>
+          <li><strong>{tr('Descansa.', 'It rests.')}</strong> {tr('Pegando ou desistindo, plana um pouco antes de caçar de novo.', 'After catching or giving up, it glides for a while before hunting again.')}</li>
+        </ol>
+        <Faixa nome={CACA.velocidade()[0]} valor={rapidez} min={1} max={3} passo={0.05} texto={CACA.velocidade()[2](rapidez)} aoMudar={setRapidez} />
+        <Faixa nome={CACA.confusao()[0]} valor={confusao} min={0} max={1} passo={0.05} texto={CACA.confusao()[2](confusao)} aoMudar={setConfusao} />
+        <p className="guia-ordem"><strong className="num">{num(capturas)}</strong><span>{tr('capturados', 'caught')}</span></p>
       </Bloco>
 
       <section className="guia-parte">

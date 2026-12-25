@@ -1,4 +1,5 @@
 import { coresForcas } from './acesso'
+import { desenharCaca, envelhecer } from './caca'
 import { prepararCanvas } from './tela'
 import { FISICA, forcasDe, medidas, quemVe } from './boids.js'
 import type { Motor, Params } from './useSimulador'
@@ -24,7 +25,7 @@ function salvas() {
 const modulo = (v: number[]) => Math.hypot(v[0], v[1], v[2])
 
 export function criarLupa(dims: 2 | 3, W: number[]) {
-  let analise: Analise | null = null, pendente = false, versao = 0, lidoEm = 0
+  let analise: Analise | null = null, pendente = false, versao = 0, lidoEm = 0, antes = 0
   const lupa = {
     ativa: false,
     id: -1,
@@ -58,9 +59,13 @@ export function criarLupa(dims: 2 | 3, W: number[]) {
       }, () => { pendente = false })
     },
     desenhar(motor: Motor, p: Params) {
+      const agora = performance.now()
+      envelhecer(p, p.paused ? 0 : Math.min(0.1, (agora - antes) / 1000))
+      antes = agora
       const cam = motor.cam, foco = lupa.ativa ? lupa.foco(p) : null
       if (lupa.mapa) {
         const { ctx, w, h } = prepararCanvas(lupa.mapa)
+        desenharCaca(ctx, motor, p)
         if (p.ponteiro && !p.ponteiro.oculto) {
           const o = cam.paraTela(p.ponteiro.pos), r = p.ponteiro.raio * cam.escala(p.ponteiro.pos), c = coresForcas()
           if (o) {

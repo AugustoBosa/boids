@@ -1,5 +1,5 @@
 import { NOMES_ANIMAIS } from './animais.js';
-import { MAX_PREDADORES } from './predadores.js';
+import { ALVOS, CACA, LIMITES_CACA, MAX_PREDADORES } from './predadores.js';
 
 export const MAX_CPU = 5_000, MAX_GPU = 1_000_000;
 
@@ -33,8 +33,12 @@ export function encode(p) {
   if (p.formacao) q.set('f', p.formacao);
   for (const k in CURTO) q.set(CURTO[k], String(+p[k].toFixed(3)));
   for (const k in CHAVES) q.set(CHAVES[k], p[k] ? '1' : '0');
+  // regras de cada predador ativo, só se alguma foi mudada: valores separados por '_', predadores por '!'
+  const texto = (c) => [...Object.keys(LIMITES_CACA).map((k) => +c[k].toFixed(2)), c.alvo].join('_'), cacas = (p.caca ?? []).slice(0, p.nPred).map(texto);
+  if (cacas.some((c) => c !== texto(CACA))) q.set('x', cacas.join('!'));
   return q.toString();
 }
+export const cacaPadrao = () => Array.from({ length: MAX_PREDADORES }, () => ({ ...CACA }));
 
 // Lê a configuração de #/sim?…; ignora o que for inválido e limita o resto (o link vem de qualquer pessoa).
 // f=nome aplica uma formação; as outras chaves valem por cima.
@@ -48,6 +52,14 @@ export function decode(hash) {
     if (t === null || t === '' || !Number.isFinite(v)) continue;
     const [lo, hi] = LIMITES[k];
     out[k] = Math.max(lo, Math.min(hi, k === 'count' || k === 'nPred' ? Math.round(v) : v));
+  }
+  if (q.get('x')) {
+    out.caca = cacaPadrao();
+    q.get('x').split('!').slice(0, MAX_PREDADORES).forEach((t, i) => {
+      const v = t.split('_');
+      Object.entries(LIMITES_CACA).forEach(([k, [lo, hi]], j) => { if (v[j] && Number.isFinite(+v[j])) out.caca[i][k] = Math.max(lo, Math.min(hi, +v[j])); });
+      if (ALVOS.includes(v[6])) out.caca[i].alvo = v[6];
+    });
   }
   for (const k in CHAVES) if (['0', '1'].includes(q.get(CHAVES[k]))) out[k] = q.get(CHAVES[k]) === '1';
   return out;

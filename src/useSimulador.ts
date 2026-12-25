@@ -4,15 +4,18 @@ import { FISICA, medidas, medir } from './boids.js'
 import { MAX_AUTO, MIN_AUTO, criarGuarda, medirCapacidade } from './capacidade.js'
 import { createGpuMotor, iniciarGpu } from './gpu/index.js'
 import { criarLupa, type Vetor } from './lupa'
-import { FORMACOES, LIMITES, MAX_CPU, MAX_GPU, PADRAO, encode } from './params.js'
-import { ajustarPredadores, moverPredadores } from './predadores.js'
+import { FORMACOES, LIMITES, MAX_CPU, MAX_GPU, PADRAO, cacaPadrao, encode } from './params.js'
+import { ajustarPredadores, zerarCaca } from './predadores.js'
 import { PASSO_MS, criarRitmo } from './velocidade.js'
 import { larguraDoPainel, type createCamera } from './camera.js'
 
 export type NomeFormacao = keyof typeof FORMACOES
 export type NomeAnimal = 'peixe' | 'estorninho' | 'morcego' | 'abelha' | 'dardo'
 export type Dims = 2 | 3
-type Predador = { pos: number[]; vel: number[]; fase: number; rolo: number }
+export type Alvo = 'perto' | 'isolada' | 'qualquer'
+export type Caca = { velocidade: number; agilidade: number; visao: number; folego: number; descanso: number; confusao: number; alvo: Alvo }
+type Predador = { pos: number[]; vel: number[]; fase: number; rolo: number; presa: number | null; investidas: number; capturas: number }
+type Teste = { id: number; formacao: NomeFormacao | null; separacao: number; alinhamento: number; coesao: number; porMinuto: number }
 export type Params = {
   animal: NomeAnimal; formacao: NomeFormacao | null
   separacao: number; alinhamento: number; coesao: number; raio: number; angulo: number; ruido: number; abrigo: number
@@ -23,13 +26,18 @@ export type Params = {
   inverte: boolean // o toque simples assusta em vez de atrair
   ponteiro: { pos: Vetor; sinal: number; raio: number; oculto?: boolean } | null
   predadores: Predador[]
+  caca: Caca[] // regras de cada predador, pela ordem
+  predSel: number // predador escolhido no painel; −1: todos
+  manter: boolean // trocar de formação não muda o número de predadores
+  mortos: Set<number>; capturas: number; eventos: { pos: number[]; idade: number }[]
+  inicioTeste: { passos: number; capturas: number }; testes: Teste[] // comparação entre configurações do bando
   passos: number; sel: number; atraso: number; daltonico: boolean
 }
-type Amostra = { n: number; pos: Float32Array; vel: Float32Array }
+type Amostra = { n: number; pos: Float32Array; vel: Float32Array; base: number; passo: number; lida: number; visto: number }
 export type Motor = {
   gpu: boolean; ms: number; amostra: Amostra; cam: ReturnType<typeof createCamera>
   reset(p: Params, semente?: number): void
-  reduzir(n: number): Promise<void>
+  reduzir(n: number): Promise<Set<number> | undefined> // ids já capturados, na nova contagem
   frame(p: Params, passos: number, foco: object | null, forcar?: boolean): boolean
   esperar(): Promise<unknown>
   capturar(p: Params, id: number): Promise<{ P: Float32Array; V: Float32Array } | null>
@@ -42,8 +50,26 @@ export type Medida = { ordem: number; giro: number; fps: number; atrasada: numbe
 export const paramsIniciais = (extra: Partial<Params> = {}): Params => ({
   // regras vindas do link sem o nome da formação: nenhuma fica marcada
   ...PADRAO, ...FORMACOES.bando, animal: 'peixe', formacao: Object.keys(extra).some((k) => k in PADRAO) ? null : 'bando', tamanho: 1, count: 0, velocidade: 1, corRumo: false, auto: extra.count === undefined,
-  paused: acesso.movimento, tocar: false, inverte: false, ponteiro: null, predadores: [], passos: 0, sel: -1, atraso: 0, daltonico: acesso.cores, ...extra,
+  paused: acesso.movimento, tocar: false, inverte: false, ponteiro: null, predadores: [], caca: cacaPadrao() as Caca[], predSel: -1, manter: !!extra.caca || (!!extra.nPred && extra.nPred !== FORMACOES[extra.formacao ?? 'bando'].nPred), mortos: new Set(), capturas: 0, eventos: [], inicioTeste: { passos: 0, capturas: 0 }, testes: [], passos: 0, sel: -1, atraso: 0, daltonico: acesso.cores, ...extra,
 })
+// desde a última mudança de configuração, em minutos da simulação
+export function medirCaca(p: Params) {
+  const minutos = (p.passos - p.inicioTeste.passos) / 3600
+  return { minutos, porMinuto: minutos ? (p.capturas - p.inicioTeste.capturas) / minutos : 0 }
+}
+// guarda o resultado da configuração que está saindo (se rodou 1 minuto) e recomeça a conta
+function novoTeste(p: Params, limpar = false) {
+  const { minutos, porMinuto } = medirCaca(p)
+  if (limpar) p.testes = []
+  else if (p.nPred && minutos >= 1) p.testes = [{ id: Date.now(), formacao: p.formacao, separacao: p.separacao, alinhamento: p.alinhamento, coesao: p.coesao, porMinuto }, ...p.testes].slice(0, 5)
+  p.inicioTeste = { passos: p.passos, capturas: p.capturas }
+}
+// um animal que ainda está no bando; −1: não sobrou nenhum
+function sortearVivo(p: Params) {
+  const n = p.count, inicio = Math.floor(Math.random() * n)
+  for (let k = 0; k < n; k++) if (!p.mortos.has((inicio + k) % n)) return (inicio + k) % n
+  return -1
+}
 const MUNDO3: [number, number, number] = [1.6, 0.95, 1.6]
 const NO_INICIO = { 2: 2_500, 3: 12_000 } // cena decorativa: leve, sem teste
 
@@ -102,9 +128,8 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       if (foco && m.cam.seguindo) m.cam.seguir(foco.pos)
       if (m.frame(p, passos, foco)) {
         quadros++
-        const med = medidas(p, p.count, dims, W)
-        for (let k = 0; k < passos; k++) moverPredadores(p.predadores, m.amostra, med, dims, W, p.volta)
-        p.passos += passos
+        if (p.mortos.size < p.count) p.passos += passos // sem bando, o placar da caça para
+        if (lupa.ativa && p.mortos.has(lupa.id)) { m.cam.seguir(null); lupa.escolher(sortearVivo(p)); atualizar() }
         passosDesde += passos
         ritmo.current.feito(passos, p.velocidade)
         lupa.pedir(m, p)
@@ -115,7 +140,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
         trocando = true
         p.count = capacidade.current = Math.max(MIN_AUTO, Math.round(p.count * 0.75))
         if (!decorativo) salvarCap(chaveCap(dims, m.gpu), p.count)
-        m.reduzir(p.count).then(() => { trocando = false; atualizar() })
+        m.reduzir(p.count).then((mortos) => { if (mortos) p.mortos = mortos; novoTeste(p, true); trocando = false; atualizar() })
       }
       if (agora - desde >= 500) {
         const real = (passosDesde * PASSO_MS) / (agora - desde)
@@ -164,6 +189,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       if (cancelado) return m.dispose()
       motor.current = m
       ajustarPredadores(p.predadores, p.nPred, dims, W)
+      zerarCaca(p)
       m.reset(p, 1 + Math.floor(Math.random() * 1e6))
       if (import.meta.env.DEV) Object.assign(window, { __sim: { motor: m, params: p, lupa, W, dims } })
       setEstado(m.gpu ? 'gpu' : 'cpu')
@@ -277,29 +303,42 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
   }, [canvas, dims, lupa, mira, decorativo])
 
   const p = params.current
-  const sorteado = () => Math.floor(Math.random() * p.count)
   const reiniciar = () => {
+    zerarCaca(p)
+    p.inicioTeste.capturas = 0
     motor.current?.reset(p, 1 + Math.floor(Math.random() * 1e6))
     motor.current?.cam.seguir(null)
-    lupa.escolher(lupa.ativa ? sorteado() : -1)
+    lupa.escolher(lupa.ativa ? sortearVivo(p) : -1)
   }
   const acoes = {
-    reset() { reiniciar(); atualizar() },
+    reset() { novoTeste(p); reiniciar(); atualizar() },
     definir<K extends keyof Params>(k: K, v: Params[K]) {
+      if (k in PADRAO || k === 'count' || k === 'animal' || k === 'tamanho') novoTeste(p, !(k in PADRAO) || k === 'nPred')
       p[k] = v
-      if (k in PADRAO) p.formacao = null
-      if (k === 'nPred') ajustarPredadores(p.predadores, p.nPred, dims, mundo.current)
+      if (k in PADRAO && k !== 'nPred') p.formacao = null
+      if (k === 'nPred') { p.manter = p.nPred > 0; if (p.predSel >= p.nPred) p.predSel = -1; ajustarPredadores(p.predadores, p.nPred, dims, mundo.current) }
       if (k === 'count') { p.auto = false; reiniciar() }
       atualizar()
     },
+    // muda uma regra do predador escolhido, ou de todos
+    definirCaca<K extends keyof Caca>(k: K, v: Caca[K]) {
+      novoTeste(p, true)
+      p.manter = true
+      p.caca = p.caca.map((c, i) => (p.predSel < 0 || p.predSel === i ? { ...c, [k]: v } : c))
+      atualizar()
+    },
     formacao(nome: NomeFormacao) {
-      const antes = p.roda
+      const antes = p.roda, { nPred } = p
+      novoTeste(p, !p.manter && FORMACOES[nome].nPred !== nPred)
       Object.assign(p, FORMACOES[nome], { formacao: nome })
+      if (p.manter) p.nPred = nPred
+      if (p.predSel >= p.nPred) p.predSel = -1
       ajustarPredadores(p.predadores, p.nPred, dims, mundo.current)
       if (p.roda || antes) reiniciar() // a roda começa girando; as outras surgem do bando que já está na tela
       atualizar()
     },
     sortear() {
+      novoTeste(p)
       const s = (k: keyof typeof LIMITES, lo = 0, hi = 1) => { const [a, b, passo] = LIMITES[k]; return Math.round((a + (lo + Math.random() * (hi - lo)) * (b - a)) / passo) * passo }
       Object.assign(p, { separacao: s('separacao', 0.15, 0.6), alinhamento: s('alinhamento', 0, 0.8), coesao: s('coesao', 0, 0.8), raio: s('raio', 0.15, 0.7), angulo: s('angulo', 0.1), ruido: s('ruido', 0, 0.4), abrigo: s('abrigo', 0, 0.4), volta: Math.random() < 0.5, roda: false, formacao: null })
       atualizar()
@@ -307,7 +346,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
     automatico(sim: boolean) {
       p.auto = sim
       const n = Number.isFinite(capacidade.current) ? Math.min(capacidade.current, MAX_AUTO[dims]) : 0 // 0: ainda medindo
-      if (sim && n !== p.count) { p.count = n; reiniciar() }
+      if (sim && n !== p.count) { novoTeste(p, true); p.count = n; reiniciar() }
       atualizar()
     },
     alternarPausa() { p.paused = !p.paused; atualizar() },
@@ -317,17 +356,16 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       const m = motor.current
       if (m) {
         m.frame(p, 1, null, true)
-        moverPredadores(p.predadores, m.amostra, medidas(p, p.count, dims, mundo.current), dims, mundo.current, p.volta)
         p.passos++
       }
       atualizar()
     },
     ampliar(sim: boolean) {
       lupa.ativa = sim
-      if (!sim) { lupa.escolher(-1); motor.current?.cam.seguir(null) } else if (lupa.id < 0) lupa.escolher(sorteado())
+      if (!sim) { lupa.escolher(-1); motor.current?.cam.seguir(null) } else if (lupa.id < 0) lupa.escolher(sortearVivo(p))
       atualizar()
     },
-    outro() { motor.current?.cam.seguir(null); lupa.escolher(sorteado()); atualizar() },
+    outro() { motor.current?.cam.seguir(null); lupa.escolher(sortearVivo(p)); atualizar() },
     seguir(sim: boolean) {
       const f = lupa.foco(p)
       if (!sim) motor.current?.cam.reset()

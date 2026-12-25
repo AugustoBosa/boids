@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FISICA, criarEstado, forcasDe, medidas, medir, passo, quemVe } from './boids.js'
-import { ajustarPredadores, moverPredadores } from './predadores.js'
-import { FORMACOES, LIMITES, PADRAO, decode, encode } from './params.js'
+import { CACA, ajustarPredadores, moverPredadores, registrar, zerarCaca } from './predadores.js'
+import { FORMACOES, LIMITES, PADRAO, cacaPadrao, decode, encode } from './params.js'
 import { ANIMAIS, NOMES_ANIMAIS, malha } from './animais.js'
 import { criarGuarda, estimar, medirCapacidade } from './capacidade.js'
 
 const W = { 2: [1.6, 1, 1], 3: [1.6, 0.95, 1.6] }
-const params = (x = {}) => ({ ...PADRAO, ruido: 0, tamanho: 1, predadores: [], ponteiro: null, ...x })
+const params = (x = {}) => ({ ...PADRAO, animal: 'peixe', caca: cacaPadrao(), mortos: new Set(), eventos: [], capturas: 0, ruido: 0, tamanho: 1, predadores: [], ponteiro: null, ...x })
 const dois = (a, va, b, vb) => ({ pos: Float32Array.of(...a, 0, ...b, 0), vel: Float32Array.of(...va, 0, ...vb, 0) })
 const forcas = (e, p, n = 400) => forcasDe(e.pos, e.vel, 0, p, medidas(p, n, 2, W[2]), 2, W[2])
 
@@ -55,14 +55,51 @@ test('formações: a roda gira, a migração se alinha, cada um por si não', ()
   assert.ok(rodar('enxame', 2, 400, 500).ordem < 0.35)
 })
 
+function cacar(regras, segundos, quantos = 3, nPred = 3) {
+  const p = params(regras), e = criarEstado(quantos, 2, W[2], 2), m = medidas(p, quantos, 2, W[2])
+  e.aoCapturar = (k, id, pos) => registrar(p, k, id, pos)
+  ajustarPredadores(p.predadores, nPred, 2, W[2])
+  for (let k = 0; k < segundos * 60; k++) {
+    passo(e, p)
+    moverPredadores(p, { n: quantos, pos: e.pos, vel: e.vel, base: 0, passo: k, lida: k, visto: Infinity }, m, 2, W[2])
+  }
+  return { p, e, m }
+}
+
 test('predadores ficam no mundo e os boids fogem deles', () => {
-  const lista = [], p = params({ predadores: lista }), e = criarEstado(300, 2, W[2], 2), m = medidas(p, 300, 2, W[2])
-  ajustarPredadores(lista, 3, 2, W[2])
-  assert.equal(lista.length, 3)
-  for (let k = 0; k < 600; k++) { passo(e, p); moverPredadores(lista, { n: 300, pos: e.pos, vel: e.vel }, m, 2, W[2], false) }
-  for (const q of lista) for (const d of [0, 1]) assert.ok(q.pos[d] > -0.2 && q.pos[d] < W[2][d] + 0.2, `predador em ${q.pos}`)
-  const v0 = m.v0, um = dois([0.8, 0.5, 0], [0, v0, 0], [0.1, 0.1, 0], [v0, 0, 0])
+  const { p, m } = cacar({}, 10, 300)
+  assert.equal(p.predadores.length, 3)
+  for (const q of p.predadores) for (const d of [0, 1]) assert.ok(q.pos[d] >= 0 && q.pos[d] <= W[2][d], `predador em ${q.pos}`)
+  const um = dois([0.8, 0.5, 0], [0, m.v0, 0], [0.1, 0.1, 0], [m.v0, 0, 0])
   assert.ok(forcas(um, params({ predadores: [{ pos: [0.85, 0.5, 0], vel: [0, 0, 0] }] })).fuga[0] < 0)
+})
+
+test('captura: o animal sai do bando, uma vez só, e as contas batem', () => {
+  const { p, e } = cacar({}, 25, 300)
+  const fora = [...Array(300).keys()].filter((i) => e.pos[i * 4 + 3] < 0)
+  assert.ok(p.capturas > 3, `${p.capturas} capturas`)
+  assert.deepEqual(fora, [...p.mortos].sort((a, b) => a - b))
+  assert.equal(p.predadores.reduce((s, o) => s + o.capturas, 0), p.capturas)
+  assert.ok(p.predadores.every((o) => o.capturas <= o.investidas), 'no máximo uma por investida')
+  registrar(p, 0, fora[0], [0, 0, 0]) // a placa repete o aviso
+  assert.equal(p.capturas, fora.length)
+  zerarCaca(p)
+  assert.equal(p.mortos.size + p.capturas + p.predadores[0].capturas, 0)
+})
+
+test('cada predador segue as próprias regras', () => {
+  const caca = cacaPadrao()
+  caca[0] = { ...CACA, velocidade: 2.5, agilidade: 2, confusao: 0 }
+  caca[1] = { ...CACA, visao: 0 } // não enxerga: nunca investe
+  const { p } = cacar({ caca }, 25, 300, 2)
+  assert.ok(p.predadores[0].capturas > 2)
+  assert.equal(p.predadores[1].investidas, 0)
+})
+
+test('bando todo capturado: nada quebra', () => {
+  const { p, e } = cacar({ caca: cacaPadrao().map((c) => ({ ...c, velocidade: 3, agilidade: 3, visao: 1.6, descanso: 0.5, confusao: 0 })) }, 60, 6)
+  assert.equal(p.mortos.size, 6)
+  assert.deepEqual(medir(e.pos, e.vel, 6), { ordem: 0, giro: 0 })
 })
 
 test('link: ida e volta, limites e lixo', () => {
@@ -70,6 +107,11 @@ test('link: ida e volta, limites e lixo', () => {
   const lido = decode(`#/sim?${encode(p)}`)
   assert.deepEqual(lido, p)
   assert.equal(decode(`#/sim?${encode({ ...p, formacao: null })}`).formacao, undefined)
+  const caca = cacaPadrao()
+  assert.equal(decode(`#/sim?${encode({ ...p, caca })}`).caca, undefined, 'regras padrão não vão no link')
+  caca[1] = { ...CACA, velocidade: 2.2, visao: 0.35, alvo: 'isolada' }
+  assert.deepEqual(decode(`#/sim?${encode({ ...p, caca })}`).caca, caca)
+  assert.deepEqual(decode('#/sim?x=99_abc__-3!lixo').caca[0], { ...CACA, velocidade: 3, folego: 1 })
   const ruim = decode('#/sim?e=__proto__&f=constructor&s=1e999&a=-5&n=99999999&p=3.7&g=abc&w=sim')
   assert.deepEqual(ruim, { alinhamento: 0, count: LIMITES.count[1], nPred: 4 })
 })
