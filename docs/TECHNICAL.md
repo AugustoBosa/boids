@@ -53,3 +53,11 @@ Each predator repeats four stages: it picks a prey, chases it, catches it (or gi
 | `src/lupa.ts`, `src/useSimulador.ts` | Magnifier, main loop, mouse, touch and keyboard |
 
 If you change a force or the catch rule in `src/boids.js`, change it in `src/gpu/sim.js` too: both must give the same result.
+
+## Project status
+
+Finished on December 25, 2026. Left for a future version, with no date:
+
+- Check on real phones. So far, only on a simulated phone screen.
+- Check how the predators panel looks in English, Spanish, French, German and Italian.
+- Show the predators in the link preview (`public/previa.jpg`).

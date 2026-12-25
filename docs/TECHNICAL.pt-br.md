@@ -53,3 +53,11 @@ Cada predador repete quatro etapas: escolhe uma presa, persegue, captura (ou des
 | `src/lupa.ts`, `src/useSimulador.ts` | Lupa, laço principal, mouse, toque e teclado |
 
 Mudou uma força ou a regra de captura em `boids.js`? Mude também em `gpu/sim.js`: os dois devem dar o mesmo resultado.
+
+## Estado do projeto
+
+Concluído em 25/12/2026. Ficou para uma versão futura, sem data:
+
+- Conferir em celulares reais. Até aqui, só em tela de celular simulada.
+- Conferir o visual do painel de predadores em inglês, espanhol, francês, alemão e italiano.
+- Mostrar os predadores na prévia do link (`public/previa.jpg`).
