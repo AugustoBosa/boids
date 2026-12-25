@@ -223,5 +223,6 @@ const catalogo: Record<string, string> = {
   "Drag to rotate · pinch to zoom · the Rotate button switches to Touch": "Glissez pour tourner · pincez pour zoomer · le bouton Tourner passe à Toucher",
   "This device can handle about {n}. Automatic uses {m}, so each animal stays visible.": "Cet appareil supporte environ {n}. Le mode automatique en utilise {m}, pour que chaque animal reste visible.",
   "This device can handle about {n}": "Cet appareil supporte environ {n}",
+  "The simulation stopped or did not open in this browser. Reload the page.": "La simulation s’est arrêtée ou ne s’est pas ouverte dans ce navigateur. Rechargez la page.",
 }
 export default catalogo

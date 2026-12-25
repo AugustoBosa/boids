@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { menosMovimento } from './movimento.js';
+import { acesso } from './acesso';
 
 // largura coberta pelo painel lateral (no celular ele é uma gaveta: 0)
 export function larguraDoPainel(w) {
@@ -27,7 +27,7 @@ export function createCamera(canvas, dims, W, webgpu) {
     controls.minDistance = 0.12;
     controls.maxDistance = 3.4;
     controls.maxPolarAngle = 2.4;
-    controls.autoRotate = !menosMovimento(); // gira devagar até alguém pegar a câmera
+    controls.autoRotate = !acesso.movimento; // gira devagar até alguém pegar a câmera
     controls.autoRotateSpeed = 0.5;
     controls.keyRotateSpeed = 8;
     controls.listenToKeyEvents(canvas);
@@ -39,7 +39,6 @@ export function createCamera(canvas, dims, W, webgpu) {
   const cam = {
     camera, lupa,
     get zoom() { return zoom; },
-    get auto() { return !!controls?.autoRotate; },
     resize(w, h) {
       largura = w; altura = h;
       // desktop: centra a cena na área livre, à esquerda do painel
@@ -143,7 +142,7 @@ export function createCamera(canvas, dims, W, webgpu) {
       if (!controls) return;
       camera.position.set(...inicial);
       controls.target.copy(centro);
-      controls.autoRotate = !menosMovimento();
+      controls.autoRotate = !acesso.movimento;
     },
     // f < 1 aproxima, f > 1 afasta. No 2D, em volta do ponto (clientX, clientY), se houver
     aproximar(f, clientX, clientY) {

@@ -23,7 +23,7 @@ export type Params = {
   inverte: boolean // o toque simples assusta em vez de atrair
   ponteiro: { pos: Vetor; sinal: number; raio: number; oculto?: boolean } | null
   predadores: Predador[]
-  passos: number; sel: number; atraso: number; daltonico: boolean; parado: boolean
+  passos: number; sel: number; atraso: number; daltonico: boolean
 }
 type Amostra = { n: number; pos: Float32Array; vel: Float32Array }
 export type Motor = {
@@ -40,8 +40,9 @@ export type Motor = {
 export type Medida = { ordem: number; giro: number; fps: number; atrasada: number }
 
 export const paramsIniciais = (extra: Partial<Params> = {}): Params => ({
-  ...PADRAO, ...FORMACOES.bando, animal: 'peixe', formacao: 'bando', tamanho: 1, count: 0, velocidade: 1, corRumo: false, auto: extra.count === undefined,
-  paused: acesso.movimento, tocar: false, inverte: false, ponteiro: null, predadores: [], passos: 0, sel: -1, atraso: 0, daltonico: acesso.cores, parado: acesso.movimento, ...extra,
+  // regras vindas do link sem o nome da formação: nenhuma fica marcada
+  ...PADRAO, ...FORMACOES.bando, animal: 'peixe', formacao: Object.keys(extra).some((k) => k in PADRAO) ? null : 'bando', tamanho: 1, count: 0, velocidade: 1, corRumo: false, auto: extra.count === undefined,
+  paused: acesso.movimento, tocar: false, inverte: false, ponteiro: null, predadores: [], passos: 0, sel: -1, atraso: 0, daltonico: acesso.cores, ...extra,
 })
 const MUNDO3: [number, number, number] = [1.6, 0.95, 1.6]
 const NO_INICIO = { 2: 2_500, 3: 12_000 } // cena decorativa: leve, sem teste
@@ -71,7 +72,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
   const medidor = useRef(aoMedir)
   medidor.current = aoMedir
   const aoTocar = useRef<(sinal: number) => void>(() => {}) // teclado: 1 atrai, −1 assusta, 0 parou
-  const [estado, setEstado] = useState<'abrindo' | 'gpu' | 'cpu'>('abrindo')
+  const [estado, setEstado] = useState<'abrindo' | 'gpu' | 'cpu' | 'erro'>('abrindo')
   const capacidade = useRef(Infinity)
   const [, atualizar] = useReducer((n: number) => n + 1, 0)
   // o objeto da lupa guarda a referência de `mundo`: no 2D, o tamanho só é conhecido quando o canvas aparece
@@ -96,9 +97,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       antes = agora
       p.atraso = (1 - fracao) * FISICA.DT // câmera lenta: mostra a posição entre dois passos
       p.daltonico = acesso.cores
-      p.parado = p.paused
       p.sel = lupa.id
-      lupa.ultimo.angulo = p.angulo
       const foco = lupa.ativa ? lupa.foco(p) : null
       if (foco && m.cam.seguindo) m.cam.seguir(foco.pos)
       if (m.frame(p, passos, foco)) {
@@ -128,8 +127,18 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       }
     }
 
+    // o motor não abriu, ou a placa parou de responder
+    const falhar = (motivo: unknown) => {
+      if (cancelado) return
+      console.error(motivo)
+      cancelado = true
+      cancelAnimationFrame(raf)
+      cv.style.visibility = 'hidden'
+      setEstado('erro')
+    }
     iniciarGpu().then(async (device) => {
       if (cancelado) return device?.destroy()
+      device?.lost.then(falhar)
       // o canvas só aceita um tipo de contexto: o motor é escolhido uma vez. O de reserva só é baixado se precisar.
       const m = (device ? createGpuMotor(device, cv, dims, W) : (await import('./motorCpu.js')).createCpuMotor(cv, dims, W)) as unknown as Motor
       if (cancelado) return m.dispose()
@@ -147,6 +156,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
           await m.esperar()
           return m.gpu ? (performance.now() - t0) / lote : m.ms
         }, m.gpu ? 1_500 : 300, dims, max)
+        if (cancelado) return m.dispose() // sem canvas na tela a medida sai alta demais: não guarda
         cv.style.visibility = ''
         salvarCap(chave, capacidade.current)
         p.count = Math.min(max, p.count || Math.min(MAX_AUTO[dims], capacidade.current))
@@ -159,7 +169,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       setEstado(m.gpu ? 'gpu' : 'cpu')
       antes = performance.now()
       raf = requestAnimationFrame(quadro)
-    })
+    }).catch(falhar)
 
     // ---- ponteiro: 2D sempre; 3D com Shift ou com o modo Tocar. Esquerdo atrai, direito assusta.
     let ativo = -1, sinal = 1, clique: { id: number; x: number; y: number } | null = null
@@ -172,14 +182,14 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       const id = m.cam.escolher(x, y, pos, medidas(p, p.count, dims, W).corpo * 0.8)
       if (id >= 0) { lupa.escolher(id); atualizar() }
     }
-    // 2D: dois dedos aproximam (no 3D o OrbitControls já faz)
+    // dois dedos aproximam no 2D e no modo Tocar (no 3D com Girar, o OrbitControls já faz)
     const dedos = new Map<number, [number, number]>()
     const abertura = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
     const descer = (e: PointerEvent) => {
       if (!motor.current || decorativo) return
-      if (dims === 2 && e.pointerType === 'touch') {
+      if ((dims === 2 || (p.tocar && !lupa.ativa)) && e.pointerType === 'touch') {
         dedos.set(e.pointerId, [e.clientX, e.clientY])
-        if (dedos.size === 2) { clique = null; return soltar() }
+        if (dedos.size === 2) { clique = null; soltar(); return motor.current.cam.travar(true) }
       }
       if (lupa.ativa && !e.shiftKey) { if (e.button === 0) clique = { id: e.pointerId, x: e.clientX, y: e.clientY }; return }
       if (ativo !== -1 || (dims === 3 && !e.shiftKey && !p.tocar)) return
@@ -199,7 +209,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       if (decorativo) { sinal = -1; mover(e.clientX, e.clientY, true) } else if (e.pointerId === ativo) mover(e.clientX, e.clientY)
     }
     const subir = (e: PointerEvent) => {
-      dedos.delete(e.pointerId)
+      if (dedos.delete(e.pointerId) && !dedos.size) motor.current?.cam.travar(false)
       if (e.pointerId === clique?.id) {
         if (e.type !== 'pointercancel' && Math.hypot(e.clientX - clique.x, e.clientY - clique.y) < 6) escolher(e.clientX, e.clientY)
         clique = null
@@ -267,10 +277,11 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
   }, [canvas, dims, lupa, mira, decorativo])
 
   const p = params.current
+  const sorteado = () => Math.floor(Math.random() * p.count)
   const reiniciar = () => {
     motor.current?.reset(p, 1 + Math.floor(Math.random() * 1e6))
     motor.current?.cam.seguir(null)
-    lupa.escolher(-1)
+    lupa.escolher(lupa.ativa ? sorteado() : -1)
   }
   const acoes = {
     reset() { reiniciar(); atualizar() },
@@ -295,7 +306,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
     },
     automatico(sim: boolean) {
       p.auto = sim
-      const n = Math.min(capacidade.current, MAX_AUTO[dims])
+      const n = Number.isFinite(capacidade.current) ? Math.min(capacidade.current, MAX_AUTO[dims]) : 0 // 0: ainda medindo
       if (sim && n !== p.count) { p.count = n; reiniciar() }
       atualizar()
     },
@@ -313,10 +324,10 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
     },
     ampliar(sim: boolean) {
       lupa.ativa = sim
-      if (!sim) { lupa.escolher(-1); motor.current?.cam.seguir(null) } else if (lupa.id < 0) lupa.escolher(Math.floor(Math.random() * p.count))
+      if (!sim) { lupa.escolher(-1); motor.current?.cam.seguir(null) } else if (lupa.id < 0) lupa.escolher(sorteado())
       atualizar()
     },
-    outro() { motor.current?.cam.seguir(null); lupa.escolher(Math.floor(Math.random() * p.count)); atualizar() },
+    outro() { motor.current?.cam.seguir(null); lupa.escolher(sorteado()); atualizar() },
     seguir(sim: boolean) {
       const f = lupa.foco(p)
       if (!sim) motor.current?.cam.reset()

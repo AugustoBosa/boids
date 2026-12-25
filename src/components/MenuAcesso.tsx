@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
 import { Accessibility } from 'lucide-react'
 import { OPCOES, acesso, definirAcesso, type Opcao } from '../acesso'
 import { tr } from '../i18n'
+import { Chave } from './Chave'
+import { useMenu } from './useMenu'
 import './MenuAcesso.css'
 
 // Acessibilidade ao lado do idioma, em todas as telas: vale no app inteiro e fica salvo.
@@ -12,18 +13,10 @@ const TEXTO: Record<Opcao, () => [string, string]> = {
 }
 
 export function MenuAcesso() {
-  const [aberto, setAberto] = useState(false)
-  const raiz = useRef<HTMLDivElement>(null)
-  const botao = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!aberto) return
-    const fora = (e: PointerEvent) => !raiz.current?.contains(e.target as Node) && setAberto(false)
-    addEventListener('pointerdown', fora)
-    return () => removeEventListener('pointerdown', fora)
-  }, [aberto])
+  const { aberto, setAberto, botao, caixa } = useMenu()
   const nome = tr('Acessibilidade', 'Accessibility')
   return (
-    <div className="acesso" ref={raiz} onKeyDown={(e) => { if (e.key === 'Escape' && aberto) { setAberto(false); botao.current?.focus() } }}>
+    <div className="acesso" {...caixa}>
       <button ref={botao} type="button" className="idioma-botao" aria-expanded={aberto} aria-label={nome} title={nome} onClick={() => setAberto(!aberto)}>
         <Accessibility className="ico" aria-hidden="true" />
       </button>
@@ -31,12 +24,7 @@ export function MenuAcesso() {
         <div className="acesso-lista" role="group" aria-label={nome}>
           {OPCOES.map((k) => {
             const [titulo, dica] = TEXTO[k]()
-            return (
-              <button key={k} type="button" role="switch" aria-checked={acesso[k]} className="chave" onClick={() => definirAcesso(k, !acesso[k])}>
-                <span>{titulo}<small>{dica}</small></span>
-                <span className="trilho" aria-hidden="true" />
-              </button>
-            )
+            return <Chave key={k} ligada={acesso[k]} dica={dica} aoMudar={() => definirAcesso(k, !acesso[k])}>{titulo}</Chave>
           })}
         </div>
       )}

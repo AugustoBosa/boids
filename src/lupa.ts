@@ -1,4 +1,5 @@
 import { coresForcas } from './acesso'
+import { prepararCanvas } from './tela'
 import { FISICA, forcasDe, medidas, quemVe } from './boids.js'
 import type { Motor, Params } from './useSimulador'
 
@@ -59,7 +60,7 @@ export function criarLupa(dims: 2 | 3, W: number[]) {
     desenhar(motor: Motor, p: Params) {
       const cam = motor.cam, foco = lupa.ativa ? lupa.foco(p) : null
       if (lupa.mapa) {
-        const { ctx, w, h } = preparar(lupa.mapa)
+        const { ctx, w, h } = prepararCanvas(lupa.mapa)
         if (p.ponteiro && !p.ponteiro.oculto) {
           const o = cam.paraTela(p.ponteiro.pos), r = p.ponteiro.raio * cam.escala(p.ponteiro.pos), c = coresForcas()
           if (o) {
@@ -76,34 +77,25 @@ export function criarLupa(dims: 2 | 3, W: number[]) {
             ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2
             ctx.beginPath(); ctx.arc(o[0], o[1], Math.max(10, Math.min(R * 0.42, 60)), 0, 6.2832); ctx.stroke()
           }
-          if (lupa.camadas.mapa) marcar(ctx, analise, foco, (q) => cam.paraTela(q, cam.camera, w, h), Math.max(46, Math.min(130, R)), 2)
+          if (lupa.camadas.mapa) marcar(ctx, analise, foco, (q) => cam.paraTela(q, cam.camera, w, h), Math.max(46, Math.min(130, R)), 2, p.angulo)
         }
       }
       if (lupa.marcas) {
-        const { ctx, w, h } = preparar(lupa.marcas)
-        if (foco && analise && w) marcar(ctx, analise, foco, (q) => cam.paraTela(q, cam.lupa, w, h), Math.min(w, h) * 0.36, 3)
+        const { ctx, w, h } = prepararCanvas(lupa.marcas)
+        if (foco && analise && w) marcar(ctx, analise, foco, (q) => cam.paraTela(q, cam.lupa, w, h), Math.min(w, h) * 0.36, 3, p.angulo)
       }
     },
   }
 
-  function preparar(cv: HTMLCanvasElement) {
-    const d = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight
-    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d) }
-    const ctx = cv.getContext('2d')!
-    ctx.setTransform(d, 0, 0, d, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    return { ctx, w, h }
-  }
-
   // campo de visão, linhas até as vizinhas e as setas das regras
-  function marcar(ctx: CanvasRenderingContext2D, a: Analise, foco: { pos: Vetor; R: number }, tela: (p: number[]) => number[] | null, comp: number, grossa: number) {
+  function marcar(ctx: CanvasRenderingContext2D, a: Analise, foco: { pos: Vetor; R: number }, tela: (p: number[]) => number[] | null, comp: number, grossa: number, angulo: number) {
     const o = tela(foco.pos)
     if (!o) return
     const { P, V, f, ve, R, g } = a, vm = modulo([V[0], V[1], V[2]]) || 1, frente = [V[0] / vm, V[1] / vm, V[2] / vm], h = Math.hypot(frente[0], frente[2]) || 1
     const lado = dims === 3 ? [-frente[2] / h, 0, frente[0] / h] : [frente[1], -frente[0], 0]
     const soma = (v: ArrayLike<number>, k: number) => [0, 1, 2].map((d) => foco.pos[d] + v[d] * k)
     if (lupa.camadas.visao) {
-      const meio = (ultimo.angulo * Math.PI) / 360
+      const meio = (angulo * Math.PI) / 360
       ctx.beginPath()
       if (meio < 3.13) ctx.moveTo(o[0], o[1])
       for (let k = 0; k <= 40; k++) {
@@ -150,7 +142,6 @@ export function criarLupa(dims: 2 | 3, W: number[]) {
       seta(f.fuga.map((x, d) => x + f.mouse[d]), c.medo, grossa); seta(f.lugar, c.lugar, grossa * 0.7)
     }
   }
-  const ultimo = { angulo: 270 }
 
   function ler(a: Analise, v0: number): Leitura {
     const { f, g, ve } = a
@@ -161,6 +152,6 @@ export function criarLupa(dims: 2 | 3, W: number[]) {
     const k = Object.entries(v3).sort((x, y) => puxa(y[1]) - puxa(x[1]))[0][0], v = modulo(f.total) / g
     return { partes, vizinhas: ve.length, id: lupa.id, velocidade: modulo([a.V[0], a.V[1], a.V[2]]) / v0, dominante: v < 0.12 ? (ve.length ? 'calmo' : 'sozinho') : (k as keyof typeof partes) }
   }
-  return Object.assign(lupa, { ultimo })
+  return lupa
 }
 export type Lupa = ReturnType<typeof criarLupa>

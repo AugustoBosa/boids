@@ -12,7 +12,8 @@ export function ajustarPredadores(lista, quantos, dims, W) {
   }
 }
 
-export function moverPredadores(lista, amostra, m, dims, W, daVolta, dt = FISICA.DT) {
+export function moverPredadores(lista, amostra, m, dims, W, daVolta) {
+  const dt = FISICA.DT;
   const cruz = m.v0 * 1.45;
   for (const o of lista) {
     o.tempo -= dt;

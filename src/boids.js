@@ -16,10 +16,10 @@ export const FISICA = {
 const F = FISICA;
 export const DENSIDADE_REF = { 2: 1500, 3: 8000 };
 const BASE = { 2: { v: 0.17, corpo: 0.028 }, 3: { v: 0.24, corpo: 0.036 } };
-const MAX_FILA = { 2: 60, 3: 24 }; // boids lidos por fila de células; acima disso, uma amostra espaçada
+export const MAX_FILA = { 2: 60, 3: 24 }; // boids lidos por fila de células; acima disso, uma amostra espaçada
 
 // acima da referência tudo encolhe junto (raio, corpo) para caber mais boids na mesma densidade
-export const escala = (n, dims) => (n <= DENSIDADE_REF[dims] ? 1 : (DENSIDADE_REF[dims] / n) ** (1 / dims));
+const escala = (n, dims) => (n <= DENSIDADE_REF[dims] ? 1 : (DENSIDADE_REF[dims] / n) ** (1 / dims));
 
 // medidas do passo, comuns aos dois motores
 export function medidas(p, n, dims, W) {
@@ -39,7 +39,7 @@ export function medidas(p, n, dims, W) {
 }
 
 // número 0..1 que só depende do boid e do passo: igual na CPU e na GPU
-export function sorteio(id, passo) {
+function sorteio(id, passo) {
   let x = (Math.imul(id, 747796405) + Math.imul(passo, 2891336453 | 0) + 1) >>> 0;
   x = Math.imul((x >>> ((x >>> 28) + 4)) ^ x, 277803737) >>> 0;
   return (((x >>> 22) ^ x) >>> 0) / 4294967296;
@@ -93,7 +93,7 @@ function somar(P, V, a, b, salto, eu, m, W, daVolta, dims) {
 }
 
 // forças sobre o boid `eu`, por regra, a partir das somas; `f` é reaproveitado
-export const novasForcas = () => ({ n: 0, panico: 0, sep: [0, 0, 0], ali: [0, 0, 0], coe: [0, 0, 0], fuga: [0, 0, 0], mouse: [0, 0, 0], lugar: [0, 0, 0], total: [0, 0, 0] });
+const novasForcas = () => ({ n: 0, panico: 0, sep: [0, 0, 0], ali: [0, 0, 0], coe: [0, 0, 0], fuga: [0, 0, 0], mouse: [0, 0, 0], lugar: [0, 0, 0], total: [0, 0, 0] });
 function fechar(f, P, V, eu, p, m, dims, W) {
   const g = m.v0 * F.K, { v0, R } = m;
   f.n = N; f.panico = 0;
@@ -231,7 +231,7 @@ const Q = [0, 0, 0], NV = [0, 0, 0];
 
 // Medidas do bando a partir de uma amostra (4 valores por boid).
 // ordem: 0 = cada um para um lado, 1 = todos na mesma direção. giro: 1 = todos em roda em volta do centro.
-export function medir(pos, vel, n = pos.length / 4) {
+export function medir(pos, vel, n) {
   let ox = 0, oy = 0, oz = 0;
   const c = [0, 0, 0];
   for (let i = 0; i < n; i++) {

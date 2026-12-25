@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Camera, ChevronDown, Hand, Link2, Move3d, PanelRightClose, PanelRightOpen, Pause, Play, Rotate3d, RotateCcw, Search, Shuffle, StepForward } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Camera, ChevronDown, Hand, Link2, Move3d, PanelRightClose, PanelRightOpen, Rotate3d, RotateCcw, Search, Shuffle, StepForward } from 'lucide-react'
 import { acesso } from '../acesso'
-import { ANIMAIS, NOMES_ANIMAIS } from '../animais.js'
 import { DENSIDADE_REF } from '../boids.js'
 import { num, tr } from '../i18n'
-import { FUNDOS } from '../components/MiniSim'
+import { BotaoPausa } from '../components/BotaoPausa'
+import { Chave } from '../components/Chave'
+import { EscolhaAnimal } from '../components/EscolhaAnimal'
 import { Lupa } from '../components/Lupa'
-import { Modelo } from '../components/Modelo'
 import { Placar } from '../components/Placar'
 import { Secao } from '../components/Secao'
 import { Velocidade } from '../components/Velocidade'
@@ -26,7 +26,7 @@ function Ajuste({ nome, dica, valor, faixa: [min, max, step], formato, aoMudar, 
   const mostrado = rascunho ?? valor
   const de = (x: number) => (log ? Math.max(min, Math.min(max, redondo(10 ** x))) : x), para = (v: number) => (log ? Math.log10(v) : v)
   const [lo, hi] = [para(min), para(max)]
-  const soltar = (v: number) => { setRascunho(null); if (v !== valor) aoSoltar?.(v) }
+  const soltar = () => { setRascunho(null); if (rascunho !== null && rascunho !== valor) aoSoltar?.(rascunho) } // sem rascunho: só passou por aqui
   return (
     <label className="sim-ajuste" style={cor ? ({ '--accent': cor } as CSSProperties) : undefined}>
       <span className="sim-ajuste-topo">
@@ -38,18 +38,9 @@ function Ajuste({ nome, dica, valor, faixa: [min, max, step], formato, aoMudar, 
         type="range" min={lo} max={hi} step={log ? 0.01 : step} value={para(mostrado)} aria-valuetext={formato(mostrado)}
         style={{ '--p': `${((para(mostrado) - lo) / (hi - lo)) * 100}%` } as CSSProperties}
         onChange={(e) => { const v = de(e.currentTarget.valueAsNumber); if (aoSoltar) setRascunho(v); else aoMudar?.(v) }}
-        onPointerUp={(e) => aoSoltar && soltar(de(e.currentTarget.valueAsNumber))}
-        onKeyUp={(e) => aoSoltar && soltar(de(e.currentTarget.valueAsNumber))}
+        onPointerUp={soltar} onPointerCancel={soltar} onKeyUp={soltar}
       />
     </label>
-  )
-}
-function Chave({ ligada, aoMudar, dica, children, disabled }: { ligada: boolean; aoMudar: () => void; dica?: string; children: ReactNode; disabled?: boolean }) {
-  return (
-    <button type="button" role="switch" aria-checked={ligada} className="chave" disabled={disabled} onClick={aoMudar}>
-      <span>{children}{dica && <small>{dica}</small>}</span>
-      <span className="trilho" aria-hidden="true" />
-    </button>
   )
 }
 
@@ -74,7 +65,7 @@ export function Simulador({ hash }: { hash: string }) {
   const [recolhido, setRecolhido] = useState(false) // desktop: painel escondido à direita
   const timer = useRef(0)
   const aoMapa = useCallback((cv: HTMLCanvasElement | null) => { lupa.mapa = cv }, [lupa])
-  const animal = ANIMAL[p.animal]()
+  const animal = ANIMAL[p.animal](), pronto = estado === 'gpu' || estado === 'cpu'
 
   const avisar = (texto: string, ms = 2500) => {
     setAviso(texto)
@@ -103,7 +94,7 @@ export function Simulador({ hash }: { hash: string }) {
   // atalhos no window; a função é trocada a cada render, então o ouvinte lê sempre as ações atuais
   const atalho = useRef<(e: KeyboardEvent) => void>(() => {})
   atalho.current = (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || estado === 'abrindo') return
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !pronto) return
     const k = e.key.toLowerCase(), alvo = e.target as HTMLElement | null
     if (!atalhos && /^[a-z0-9]$/.test(k)) return
     if (alvo?.closest('input, textarea, select')) return
@@ -131,7 +122,7 @@ export function Simulador({ hash }: { hash: string }) {
     : p.tocar ? tr('Arraste para atrair · botão direito assusta', 'Drag to attract · right button scares')
     : tr('Arraste para girar · role para aproximar · Shift+arrastar atrai', 'Drag to rotate · scroll to zoom · Shift+drag attracts')
   const descricao = [
-    estado === 'abrindo' ? tr('Preparando', 'Getting ready') : `${num(p.count)} · ${animal.nome} · ${dims}D`,
+    !pronto ? estado === 'abrindo' && tr('Preparando', 'Getting ready') : `${num(p.count)} · ${animal.nome} · ${dims}D`,
     p.paused ? tr('Pausado', 'Paused') : tr('Rodando', 'Running'),
     p.formacao && tr('Formação: {f}', 'Formation: {f}', { f: FORMACAO[p.formacao]().join('. ') }),
     p.nPred > 0 && `${animal.predador}: ${p.nPred}`,
@@ -157,6 +148,7 @@ export function Simulador({ hash }: { hash: string }) {
       <p className="sr" role="status">{anuncio.texto + (anuncio.vez % 2 ? '\u00a0' : '')}</p>
       <canvas ref={aoMapa} className="sim-vetores" aria-hidden="true" />
       <div ref={mira} className="sim-mira" aria-hidden="true" />
+      {estado === 'erro' && <p className="sim-abrindo" role="alert">{tr('A simulação parou ou não abriu neste navegador. Recarregue a página.', 'The simulation stopped or did not open in this browser. Reload the page.')}</p>}
       {estado === 'abrindo' && <p className="sim-abrindo" role="status">{tr('Medindo o que este aparelho aguenta…', 'Measuring what this device can handle…')}</p>}
 
       <nav className="sim-modo" aria-label={tr('Modo de visualização', 'View mode')}>
@@ -170,10 +162,7 @@ export function Simulador({ hash }: { hash: string }) {
       <div className="sim-barra">
         <p className="sim-fala">{dica}</p>
         <div className="sim-camera">
-          <button type="button" className="btn btn-fantasma" onClick={pausar}>
-            {p.paused ? <Play className="ico" aria-hidden="true" /> : <Pause className="ico" aria-hidden="true" />}
-            <span>{p.paused ? tr('Continuar', 'Resume') : tr('Pausar', 'Pause')}</span>
-          </button>
+          <BotaoPausa pausado={p.paused} aoMudar={pausar} />
           <button type="button" className="btn btn-fantasma" aria-pressed={lupa.ativa} onClick={() => ampliar(!lupa.ativa)}><Search className="ico" aria-hidden="true" /><span>{tr('Lupa', 'Magnifier')}</span></button>
           {dims === 3 && (
             <button type="button" className="btn btn-fantasma" aria-pressed={p.tocar} onClick={() => acoes.definir('tocar', !p.tocar)}>
@@ -182,7 +171,7 @@ export function Simulador({ hash }: { hash: string }) {
           )}
           <button type="button" className="btn btn-fantasma" onClick={() => acoes.resetarCamera()}><Move3d className="ico" aria-hidden="true" /><span>{tr('Ver tudo', 'View all')}</span></button>
         </div>
-        <p className="sim-contador">{estado === 'abrindo' ? '…' : `${num(p.count)} · ${animal.nome} · ${dims}D`} · <span ref={fps}>– FPS</span></p>
+        <p className="sim-contador">{!pronto ? '…' : `${num(p.count)} · ${animal.nome} · ${dims}D`} · <span ref={fps}>– FPS</span></p>
       </div>
       <div className={`aviso${aviso ? ' on' : ''}`} role="status">{aviso}</div>
 
@@ -199,14 +188,7 @@ export function Simulador({ hash }: { hash: string }) {
             </Secao>
           )}
           <Secao chave="animais" titulo={tr('Animais', 'Animals')}>
-            <div className="sim-animais" role="group" aria-label={tr('Animais', 'Animals')}>
-              {(NOMES_ANIMAIS as NomeAnimal[]).map((a) => (
-                <button key={a} type="button" aria-pressed={p.animal === a} onClick={() => trocar(a)}>
-                  <span className="cartao-vista" style={{ background: FUNDOS[ANIMAIS[a].ambiente] }}><Modelo animal={a} /></span>
-                  {ANIMAL[a]().nome}
-                </button>
-              ))}
-            </div>
+            <EscolhaAnimal className="sim-animais" atual={p.animal} aoEscolher={trocar} />
           </Secao>
           <Secao chave="formacoes" titulo={tr('Formações', 'Formations')}>
             <div className="sim-formacoes" role="group" aria-label={tr('Formações', 'Formations')}>

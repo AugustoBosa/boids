@@ -209,7 +209,7 @@ export function createGpuRenderer(device, canvas, dims, W, sim) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       cam.resize(canvas.clientWidth, canvas.clientHeight);
       cam.update();
-      const animal = ANIMAIS[p.animal], m = medidas(p, sim.count, dims, W), tempo = p.parado ? 0 : (performance.now() - inicio) / 1000;
+      const animal = ANIMAIS[p.animal], m = medidas(p, sim.count, dims, W), tempo = p.paused ? 0 : (performance.now() - inicio) / 1000;
       const lista = p.predadores;
       if (lista.length) {
         device.queue.writeBuffer(pred.pos, 0, Float32Array.from(lista.flatMap((o) => [...o.pos, o.fase])));

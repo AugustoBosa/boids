@@ -1,11 +1,11 @@
-import { FISICA as F, medidas } from '../boids.js';
+import { FISICA as F, MAX_FILA, medidas } from '../boids.js';
 
 // Boids em WebGPU: a mesma conta de boids.js, com posições e velocidades sempre na placa. O desenho lê os mesmos buffers.
 // Por passo, 5 despachos: limpar contagens → contar por célula → somar (prefixos) → espalhar → regras + mover.
 // O espalhar reordena os boids por célula a cada passo: quem está perto no espaço fica perto na memória, e o cache aguenta 1 milhão.
 // Fora do passo: `amostrar` copia 1.024 boids (medidas do bando e alvo dos predadores) e `achar` + `coletar`, as vizinhas da lupa.
 const WG = 256;
-export const AMOSTRA = 1024;
+const AMOSTRA = 1024;
 const MAX_CAPTURA = 4096;
 const f = (v) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -251,7 +251,7 @@ export function createGpuSim(device, dims, W) {
     const o = p.ponteiro;
     uU.set([n, dims, passo, p.volta ? 1 : 0, ...m.celulas, p.predadores.length]);
     uF.set([W[0], W[1], W[2], m.R, m.RS, m.v0, m.cos, m.v0 * F.K, p.separacao * F.SEP, p.alinhamento, p.coesao * F.COE, p.ruido * F.RUIDO, m.medo, m.meio, p.abrigo], 8);
-    uU[23] = dims === 3 ? 24 : 60;
+    uU[23] = MAX_FILA[dims];
     uF.set(o ? [...o.pos, o.raio, o.sinal] : [0, 0, 0, 0, 0], 24);
     uU[29] = sel;
     p.predadores.forEach((q, k) => uF.set(q.pos, 32 + k * 4));

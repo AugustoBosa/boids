@@ -19,7 +19,7 @@ export function malha(modelo, nivel) {
   return (prontos[modelo + nivel] ??= (() => {
     const { p, n, c, i } = MODELOS[modelo][nivel], total = p.length / 4, v = new Float32Array(total * 10);
     for (let k = 0; k < total; k++) {
-      for (let d = 0; d < 4; d++) v[k * 10 + d] = d < 3 ? p[k * 4 + d] / 1000 : p[k * 4 + 3] / 1000;
+      for (let d = 0; d < 4; d++) v[k * 10 + d] = p[k * 4 + d] / 1000;
       for (let d = 0; d < 3; d++) { v[k * 10 + 4 + d] = n[k * 3 + d] / 100; v[k * 10 + 7 + d] = c[k * 3 + d] / 255; }
     }
     return { v, i: new Uint32Array(i) };

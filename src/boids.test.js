@@ -59,16 +59,17 @@ test('predadores ficam no mundo e os boids fogem deles', () => {
   const lista = [], p = params({ predadores: lista }), e = criarEstado(300, 2, W[2], 2), m = medidas(p, 300, 2, W[2])
   ajustarPredadores(lista, 3, 2, W[2])
   assert.equal(lista.length, 3)
-  for (let k = 0; k < 600; k++) { passo(e, p); moverPredadores(lista, { n: 300, pos: e.pos, vel: e.vel }, m, 2, W[2], false, FISICA.DT) }
+  for (let k = 0; k < 600; k++) { passo(e, p); moverPredadores(lista, { n: 300, pos: e.pos, vel: e.vel }, m, 2, W[2], false) }
   for (const q of lista) for (const d of [0, 1]) assert.ok(q.pos[d] > -0.2 && q.pos[d] < W[2][d] + 0.2, `predador em ${q.pos}`)
   const v0 = m.v0, um = dois([0.8, 0.5, 0], [0, v0, 0], [0.1, 0.1, 0], [v0, 0, 0])
   assert.ok(forcas(um, params({ predadores: [{ pos: [0.85, 0.5, 0], vel: [0, 0, 0] }] })).fuga[0] < 0)
 })
 
 test('link: ida e volta, limites e lixo', () => {
-  const p = { ...PADRAO, ...FORMACOES.panico, animal: 'abelha', tamanho: 1.5, count: 5000, velocidade: 2, corRumo: true }
+  const p = { ...PADRAO, ...FORMACOES.panico, formacao: 'panico', animal: 'abelha', tamanho: 1.5, count: 5000, velocidade: 2, corRumo: true }
   const lido = decode(`#/sim?${encode(p)}`)
-  for (const k in lido) assert.equal(lido[k], p[k], k)
+  assert.deepEqual(lido, p)
+  assert.equal(decode(`#/sim?${encode({ ...p, formacao: null })}`).formacao, undefined)
   const ruim = decode('#/sim?e=__proto__&f=constructor&s=1e999&a=-5&n=99999999&p=3.7&g=abc&w=sim')
   assert.deepEqual(ruim, { alinhamento: 0, count: LIMITES.count[1], nPred: 4 })
 })

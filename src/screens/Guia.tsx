@@ -1,8 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, Eye, Gauge, Keyboard, Link2, Search, Video } from 'lucide-react'
 import { num, tr } from '../i18n'
-import { menosMovimento } from '../movimento.js'
+import { acesso } from '../acesso'
 import { BotaoPausa } from '../components/BotaoPausa'
+import { Chave } from '../components/Chave'
 import { FUNDOS, MiniSim } from '../components/MiniSim'
 import { Modelo } from '../components/Modelo'
 import { estadoDoBando } from '../components/Placar'
@@ -32,7 +33,7 @@ function Faixa({ nome, valor, min, max, passo, texto, aoMudar }: { nome: string;
 const REGRAS = [['separacao', 'sep', 1], ['alinhamento', 'ali', 1.8], ['coesao', 'coe', 1]] as const
 
 export function Guia() {
-  const [parado, setParado] = useState(menosMovimento)
+  const [parado, setParado] = useState(acesso.movimento)
   const [ligadas, setLigadas] = useState({ separacao: true, alinhamento: true, coesao: true })
   const [angulo, setAngulo] = useState(270)
   const [raio, setRaio] = useState(0.2)
@@ -91,9 +92,9 @@ export function Guia() {
           {REGRAS.map(([k, c]) => {
             const [nome, frase] = REGRA[k]()
             return (
-              <button key={k} type="button" role="switch" aria-checked={ligadas[k]} className={`chave c-${c}`} onClick={() => setLigadas({ ...ligadas, [k]: !ligadas[k] })}>
-                <span><i className="cor" aria-hidden="true" />{nome}<small>{frase}</small></span><span className="trilho" aria-hidden="true" />
-              </button>
+              <Chave key={k} className={`c-${c}`} ligada={ligadas[k]} dica={frase} aoMudar={() => setLigadas({ ...ligadas, [k]: !ligadas[k] })}>
+                <i className="cor" aria-hidden="true" />{nome}
+              </Chave>
             )
           })}
         </div>

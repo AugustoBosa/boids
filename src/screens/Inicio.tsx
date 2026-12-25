@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { ANIMAIS, NOMES_ANIMAIS } from '../animais.js'
+import { acesso } from '../acesso'
 import { tr } from '../i18n'
-import { menosMovimento } from '../movimento.js'
 import { BotaoPausa } from '../components/BotaoPausa'
-import { FUNDOS, MiniSim } from '../components/MiniSim'
-import { Modelo } from '../components/Modelo'
+import { EscolhaAnimal } from '../components/EscolhaAnimal'
+import { MiniSim } from '../components/MiniSim'
 import { FORMACOES } from '../params.js'
-import { ANIMAL, FORMACAO, REGRA } from '../textos'
+import { FORMACAO, REGRA } from '../textos'
 import { paramsIniciais, useSimulador, type NomeAnimal, type NomeFormacao } from '../useSimulador'
 import './Inicio.css'
 
@@ -18,7 +17,7 @@ export function Inicio() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [inicial] = useState(() => paramsIniciais({ ...FORMACOES.murmuracao, animal: 'estorninho', formacao: 'murmuracao' }))
   const { params: p, acoes } = useSimulador({ canvas, inicial, dims: 3, decorativo: true })
-  const [parado, setParado] = useState(menosMovimento)
+  const [parado, setParado] = useState(acesso.movimento)
 
   return (
     <div className="inicio">
@@ -38,14 +37,7 @@ export function Inicio() {
           </div>
         </div>
         <div className="heroi-escolha">
-          <div role="group" aria-label={tr('Animais', 'Animals')}>
-            {(NOMES_ANIMAIS as NomeAnimal[]).map((a) => (
-              <button key={a} type="button" aria-pressed={p.animal === a} onClick={() => acoes.definir('animal', a)}>
-                <span className="cartao-vista" style={{ background: FUNDOS[ANIMAIS[a].ambiente] }}><Modelo animal={a} /></span>
-                {ANIMAL[a]().nome}
-              </button>
-            ))}
-          </div>
+          <EscolhaAnimal atual={p.animal} aoEscolher={(a) => acoes.definir('animal', a)} />
           <BotaoPausa pausado={p.paused} aoMudar={acoes.alternarPausa} />
         </div>
       </section>

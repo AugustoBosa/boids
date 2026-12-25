@@ -3,6 +3,7 @@ import { Shuffle, Video } from 'lucide-react'
 import { num, tr } from '../i18n'
 import type { Camada, Leitura, Lupa as TLupa } from '../lupa'
 import type { Params } from '../useSimulador'
+import { Chave } from './Chave'
 import './Lupa.css'
 
 // Painel da lupa: um boid ampliado, com o que ele vê e as setas de cada regra.
@@ -30,7 +31,6 @@ export function Lupa({ lupa, p, pronto, usarLupa, outro, seguindo, seguir }: Pro
     lupa.aoLer = setL
     usarLupa(lente.current)
     return () => { lupa.marcas = null; lupa.aoLer = null; usarLupa(null) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lupa, pronto])
 
   const forcas = [
@@ -72,9 +72,7 @@ export function Lupa({ lupa, p, pronto, usarLupa, outro, seguindo, seguir }: Pro
       </div>
       <div className="lupa-camadas" role="group" aria-label={tr('O que mostrar', 'What to show')}>
         {camadas.map(([k, nome]) => (
-          <button key={k} type="button" role="switch" className="chave" aria-checked={lupa.camadas[k]} onClick={() => { lupa.alternar(k); redesenhar((n) => n + 1) }}>
-            {nome}<span className="trilho" aria-hidden="true" />
-          </button>
+          <Chave key={k} ligada={lupa.camadas[k]} aoMudar={() => { lupa.alternar(k); redesenhar((n) => n + 1) }}>{nome}</Chave>
         ))}
       </div>
       {p.velocidade >= 1 && !p.paused && <p className="sim-dica">{tr('Dica: em 0,25x fica mais fácil acompanhar.', 'Tip: at 0.25x it is easier to follow.')}</p>}

@@ -30,6 +30,7 @@ const CHAVES = { volta: 'w', roda: 'o', corRumo: 'k' };
 
 export function encode(p) {
   const q = new URLSearchParams({ e: p.animal });
+  if (p.formacao) q.set('f', p.formacao);
   for (const k in CURTO) q.set(CURTO[k], String(+p[k].toFixed(3)));
   for (const k in CHAVES) q.set(CHAVES[k], p[k] ? '1' : '0');
   return q.toString();

@@ -20,7 +20,6 @@
   --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --nav-h: 60px;
   --gutter: clamp(16px, 4vw, 64px);
-  --radius: 12px;
   color-scheme: dark;
 }
 

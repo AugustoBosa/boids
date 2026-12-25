@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { ANIMAIS } from '../animais.js'
 import { acesso, coresForcas } from '../acesso'
 import { criarEstado, forcasDe, medidas, medir, passo, quemVe } from '../boids.js'
+import { prepararCanvas } from '../tela'
 import { criarRitmo } from '../velocidade.js'
 import { PADRAO } from '../params.js'
 import type { NomeAnimal, Params } from '../useSimulador'
@@ -29,16 +30,13 @@ export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, 
   const vivas = useRef({ regras, velocidade, pausado, aoMedir, animal, marcar })
   vivas.current = { regras, velocidade, pausado, aoMedir, animal, marcar }
   useEffect(() => {
-    const cv = ref.current!, ctx = cv.getContext('2d')!, ritmo = criarRitmo()
+    const cv = ref.current!, ritmo = criarRitmo()
     const W = [Math.max(0.4, Math.min(3.2, cv.clientWidth / Math.max(1, cv.clientHeight))), 1, 1]
     const p = { ...PADRAO, tamanho, predadores: [] as object[], ponteiro: null as { pos: number[]; raio: number; sinal: number } | null, ...regras }
     let e = criarEstado(count, 2, W, count + 7, p.roda), raf = 0, antes = 0, visivel = false, t = 0, lido = 0, mao = false, roda = p.roda
     const desenhar = () => {
-      const { animal, marcar } = vivas.current, d = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight, k = h
-      if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d) }
+      const { animal, marcar } = vivas.current, { ctx, d, w, h } = prepararCanvas(cv), k = h
       const m = medidas(p, count, 2, W), L = m.corpo * k * ANIMAIS[animal].corpo, ox = (w - W[0] * k) / 2
-      ctx.setTransform(d, 0, 0, d, 0, 0)
-      ctx.clearRect(0, 0, w, h)
       const c = coresForcas(), tela = (x: number, y: number) => [ox + x * k, h - y * k] as const
       let ve: number[] = []
       if (marcar) {
@@ -119,7 +117,6 @@ export function MiniSim({ regras, animal = 'peixe', count = 160, tamanho = 1.5, 
     if (predador) { cv.addEventListener('pointermove', mover); cv.addEventListener('pointerleave', sair) }
     return () => { cancelAnimationFrame(raf); olho.disconnect(); cv.removeEventListener('pointermove', mover); cv.removeEventListener('pointerleave', sair) }
     // as regras mudam na simulação viva; só a quantidade recria
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, tamanho, predador])
   return <canvas ref={ref} className="mini-sim" style={{ background: FUNDOS[ANIMAIS[animal].ambiente] }} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />
 }

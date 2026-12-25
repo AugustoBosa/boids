@@ -27,7 +27,9 @@ export function createGpuMotor(device, canvas, dims, W) {
     reset(p, semente) { sim.reset(p.count, criarEstado(p.count, dims, W, semente, p.roda)); },
     // fica com um a cada tantos, espalhados pelo bando inteiro
     async reduzir(n) {
-      const { pos, vel } = await sim.ler(), k = pos.length / 4, e = { pos: new Float32Array(n * 4), vel: new Float32Array(n * 4) };
+      const origem = sim.buf, { pos, vel } = await sim.ler();
+      if (sim.buf !== origem) return; // a pessoa recomeçou enquanto a placa respondia
+      const k = pos.length / 4, e = { pos: new Float32Array(n * 4), vel: new Float32Array(n * 4) };
       for (let i = 0; i < n; i++) {
         const j = Math.floor((i * k) / n) * 4;
         e.pos.set(pos.subarray(j, j + 4), i * 4); e.vel.set(vel.subarray(j, j + 4), i * 4);

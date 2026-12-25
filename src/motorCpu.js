@@ -47,7 +47,7 @@ export function createCpuMotor(canvas, dims, W) {
   gl.autoClear = false;
   const cam = createCamera(canvas, dims, W, false), nada = new THREE.Camera();
   const U = (o) => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }]));
-  const comuns = { ...U({ amb: 0, tempo: 0, olho: new THREE.Vector3(), tres: is3d ? 1 : 0, vp: new THREE.Matrix4(), neblina: 1, dalt: 0, apaga: 0, frente: new THREE.Vector3() }) };
+  const comuns = U({ amb: 0, tempo: 0, olho: new THREE.Vector3(), tres: is3d ? 1 : 0, vp: new THREE.Matrix4(), neblina: 1, dalt: 0, apaga: 0, frente: new THREE.Vector3() });
   const mat = () => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide, uniforms: { ...comuns, ...U({ anim: new THREE.Vector4(), corFixa: new THREE.Vector4(), tam: 1, lateral: 0, usaRumo: 0, atraso: 0, sel: -1 }) } });
   const uFundo = { frente: comuns.frente, ...U({ dir: new THREE.Vector3(), cima: new THREE.Vector3() }), amb: comuns.amb, tempo: comuns.tempo };
   const cenaFundo = new THREE.Scene(), cena = new THREE.Scene();
@@ -106,7 +106,7 @@ export function createCpuMotor(canvas, dims, W) {
     mPred.visible = p.predadores.length > 0;
     for (const g of [mBoid.geometry, mPred.geometry]) for (const a of ['iPos', 'iVel']) g.attributes[a].needsUpdate = true;
     comuns.amb.value = animal.ambiente;
-    comuns.tempo.value = p.parado ? 0 : (performance.now() - inicio) / 1000;
+    comuns.tempo.value = p.paused ? 0 : (performance.now() - inicio) / 1000;
     comuns.dalt.value = p.daltonico ? 1 : 0;
     for (const [mesh, a, tam] of [[mBoid, animal, m.corpo], [mPred, animal.predador, Math.max(m.corpo / p.tamanho, 0.011)]]) {
       const u = mesh.material.uniforms;
