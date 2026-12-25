@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { FISICA, criarEstado, forcasDe, medidas, medir, passo, quemVe } from './boids.js'
+import { ajustarPredadores, moverPredadores } from './predadores.js'
+import { FORMACOES, LIMITES, PADRAO, decode, encode } from './params.js'
+import { ANIMAIS, NOMES_ANIMAIS, malha } from './animais.js'
+import { estimar } from './capacidade.js'
+
+const W = { 2: [1.6, 1, 1], 3: [1.6, 0.95, 1.6] }
+const params = (x = {}) => ({ ...PADRAO, ruido: 0, tamanho: 1, predadores: [], ponteiro: null, ...x })
+const dois = (a, va, b, vb) => ({ pos: Float32Array.of(...a, 0, ...b, 0), vel: Float32Array.of(...va, 0, ...vb, 0) })
+const forcas = (e, p, n = 400) => forcasDe(e.pos, e.vel, 0, p, medidas(p, n, 2, W[2]), 2, W[2])
+
+test('as três regras apontam para o lado certo', () => {
+  const v0 = medidas(params(), 400, 2, W[2]).v0
+  const perto = dois([0.8, 0.5, 0], [v0, 0, 0], [0.81, 0.505, 0], [v0, 0, 0])
+  assert.ok(forcas(perto, params()).sep[0] < 0 && forcas(perto, params()).sep[1] < 0, 'separação afasta')
+  const lado = dois([0.8, 0.5, 0], [v0, 0, 0], [0.82, 0.57, 0], [0, v0, 0])
+  assert.ok(forcas(lado, params()).coe[1] > 0, 'coesão aproxima')
+  assert.ok(forcas(lado, params()).ali[1] > 0, 'alinhamento segue a direção da vizinha')
+})
+
+test('ponto cego: não reage a quem está atrás; com 360° reage', () => {
+  const v0 = medidas(params(), 400, 2, W[2]).v0, e = dois([0.8, 0.5, 0], [v0, 0, 0], [0.75, 0.5, 0], [v0, 0, 0])
+  const ve = (angulo) => quemVe(e.pos, e.vel, 0, params({ angulo }), medidas(params({ angulo }), 400, 2, W[2]), 2, W[2]).length
+  assert.equal(ve(270), 0)
+  assert.equal(ve(360), 1)
+})
+
+test('a grade dá o mesmo que olhar todos os pares', () => {
+  for (const dims of [2, 3]) {
+    const n = 300, p = params({ volta: true }), e = criarEstado(n, dims, W[dims], 4), m = medidas(p, n, dims, W[dims])
+    const antes = { pos: e.pos.slice(), vel: e.vel.slice() }
+    passo(e, p)
+    for (let i = 0; i < n; i += 17) {
+      const f = forcasDe(antes.pos, antes.vel, i, p, m, dims, W[dims])
+      // compara a direção: o módulo ainda é puxado para a velocidade de cruzeiro
+      const v = [0, 1, 2].map((d) => antes.vel[i * 4 + d] + f.total[d] * FISICA.DT), s = Math.hypot(...v), u = [...e.vel.subarray(i * 4, i * 4 + 3)], t = Math.hypot(...u)
+      for (const d of [0, 1, 2]) assert.ok(Math.abs(v[d] / s - u[d] / t) < 1e-4, `${dims}D boid ${i} eixo ${d}: ${v[d] / s} × ${u[d] / t}`)
+    }
+  }
+})
+
+test('formações: a roda gira, a migração se alinha, cada um por si não', () => {
+  const rodar = (f, dims, n, passos) => {
+    const e = criarEstado(n, dims, W[dims], 3, FORMACOES[f].roda), p = params(FORMACOES[f])
+    for (let k = 0; k < passos; k++) passo(e, p)
+    for (const v of e.pos) assert.ok(Number.isFinite(v))
+    return medir(e.pos, e.vel, n)
+  }
+  assert.ok(rodar('roda', 2, 400, 900).giro > 0.7)
+  assert.ok(rodar('roda', 3, 700, 500).giro > 0.7)
+  assert.ok(rodar('migracao', 2, 400, 900).ordem > 0.8)
+  assert.ok(rodar('solto', 2, 400, 300).ordem < 0.2)
+  assert.ok(rodar('enxame', 2, 400, 500).ordem < 0.35)
+})
+
+test('predadores ficam no mundo e os boids fogem deles', () => {
+  const lista = [], p = params({ predadores: lista }), e = criarEstado(300, 2, W[2], 2), m = medidas(p, 300, 2, W[2])
+  ajustarPredadores(lista, 3, 2, W[2])
+  assert.equal(lista.length, 3)
+  for (let k = 0; k < 600; k++) { passo(e, p); moverPredadores(lista, { n: 300, pos: e.pos, vel: e.vel }, m, 2, W[2], false, FISICA.DT) }
+  for (const q of lista) for (const d of [0, 1]) assert.ok(q.pos[d] > -0.2 && q.pos[d] < W[2][d] + 0.2, `predador em ${q.pos}`)
+  const v0 = m.v0, um = dois([0.8, 0.5, 0], [0, v0, 0], [0.1, 0.1, 0], [v0, 0, 0])
+  assert.ok(forcas(um, params({ predadores: [{ pos: [0.85, 0.5, 0], vel: [0, 0, 0] }] })).fuga[0] < 0)
+})
+
+test('link: ida e volta, limites e lixo', () => {
+  const p = { ...PADRAO, ...FORMACOES.panico, animal: 'abelha', tamanho: 1.5, count: 5000, velocidade: 2, corRumo: true }
+  const lido = decode(`#/sim?${encode(p)}`)
+  for (const k in lido) assert.equal(lido[k], p[k], k)
+  const ruim = decode('#/sim?e=__proto__&f=constructor&s=1e999&a=-5&n=99999999&p=3.7&g=abc&w=sim')
+  assert.deepEqual(ruim, { alinhamento: 0, count: LIMITES.count[1], nPred: 4 })
+})
+
+test('animais: 7 modelos com 3 níveis válidos', () => {
+  for (const a of NOMES_ANIMAIS) for (const m of [ANIMAIS[a].modelo, ANIMAIS[a].predador.modelo]) for (const nivel of [0, 1, 2]) {
+    const { v, i } = malha(m, nivel)
+    assert.ok(i.length % 3 === 0 && i.length >= 24, `${m} ${nivel}`)
+    assert.ok(Math.max(...i) < v.length / 10)
+    assert.ok(v.every(Number.isFinite))
+  }
+})
+
+test('capacidade: mais lento cabe menos, sempre dentro dos limites', () => {
+  assert.ok(estimar(5000, 20, 3, 1e6) < estimar(5000, 5, 3, 1e6))
+  assert.equal(estimar(5000, 0, 3, 1e6), 1e6)
+  assert.equal(estimar(5000, 1e6, 3, 1e6), 300)
+})

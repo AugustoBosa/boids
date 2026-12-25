@@ -1,0 +1,5 @@
+.acesso { position: relative; }
+.acesso .idioma-botao .ico { width: 18px; height: 18px; }
+.acesso-lista { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(20rem, 86vw); display: grid; gap: 10px; padding: 12px 14px;
+  background: var(--surface-solid); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+@media (max-width: 600px) { .acesso-lista { right: -64px; } }

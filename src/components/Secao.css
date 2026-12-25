@@ -1,0 +1,9 @@
+.secao { padding: 12px 0; border-top: 1px solid var(--border); }
+.secao:first-child { border-top: 0; padding-top: 4px; }
+.secao-titulo { margin: 0; }
+.secao-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px;
+  padding: 0; background: none; border: 0; color: var(--muted); font: 600 0.9rem var(--font); letter-spacing: 0.01em; text-align: left; cursor: pointer; }
+.secao-cabeca:hover { color: var(--text); }
+.secao-seta { transition: transform 0.2s ease; }
+.secao-cabeca[aria-expanded='true'] .secao-seta { transform: rotate(180deg); }
+.secao-corpo { padding: 4px 0 6px; }
