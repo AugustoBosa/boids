@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import { acesso } from './acesso'
 import { FISICA, medidas, medir } from './boids.js'
-import { MIN_AUTO, criarGuarda, medirCapacidade } from './capacidade.js'
+import { MAX_AUTO, MIN_AUTO, criarGuarda, medirCapacidade } from './capacidade.js'
 import { createGpuMotor, iniciarGpu } from './gpu/index.js'
 import { criarLupa, type Vetor } from './lupa'
 import { FORMACOES, LIMITES, MAX_CPU, MAX_GPU, PADRAO, encode } from './params.js'
@@ -44,7 +44,12 @@ export const paramsIniciais = (extra: Partial<Params> = {}): Params => ({
   paused: acesso.movimento, tocar: false, inverte: false, ponteiro: null, predadores: [], passos: 0, sel: -1, atraso: 0, daltonico: acesso.cores, parado: acesso.movimento, ...extra,
 })
 const MUNDO3: [number, number, number] = [1.6, 0.95, 1.6]
-const AUTO = { 2: 2_500, 3: 12_000 } // quantidade inicial numa placa que aguenta: acima disso os animais ficam pequenos demais para um começo bonito
+const NO_INICIO = { 2: 2_500, 3: 12_000 } // cena decorativa: leve, sem teste
+
+// quantos boids este aparelho aguenta; medido uma vez por visita
+const chaveCap = (dims: Dims, gpu: boolean) => `boids.capacidade.${dims}.${gpu ? 'gpu' : 'cpu'}`
+const lerCap = (k: string) => { try { return Number(sessionStorage.getItem(k)) } catch { return 0 } }
+const salvarCap = (k: string, n: number) => { try { sessionStorage.setItem(k, String(n)) } catch { /* sem storage: mede de novo a cada abertura */ } }
 
 type Opcoes = {
   canvas: RefObject<HTMLCanvasElement | null>
@@ -110,6 +115,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       if (passos && p.auto && !lupa.ativa && p.count > MIN_AUTO && pesou(m.ms)) {
         trocando = true
         p.count = capacidade.current = Math.max(MIN_AUTO, Math.round(p.count * 0.75))
+        if (!decorativo) salvarCap(chaveCap(dims, m.gpu), p.count)
         m.reduzir(p.count).then(() => { trocando = false; atualizar() })
       }
       if (agora - desde >= 500) {
@@ -127,21 +133,23 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
       // o canvas só aceita um tipo de contexto: o motor é escolhido uma vez. O de reserva só é baixado se precisar.
       const m = (device ? createGpuMotor(device, cv, dims, W) : (await import('./motorCpu.js')).createCpuMotor(cv, dims, W)) as unknown as Motor
       if (cancelado) return m.dispose()
-      const max = m.gpu ? MAX_GPU : MAX_CPU, auto = m.gpu ? AUTO[dims] : dims === 3 ? 1500 : 1200
-      if (decorativo) { p.count = Math.min(p.count || auto, auto); m.cam.decorar() }
+      const max = m.gpu ? MAX_GPU : MAX_CPU
+      if (decorativo) { p.count = m.gpu ? NO_INICIO[dims] : 1500; m.cam.decorar() }
       else {
+        const chave = chaveCap(dims, m.gpu), teste = { ...p, ...PADRAO, tamanho: 1, predadores: [], ponteiro: null, denso: true }
         cv.style.visibility = 'hidden'
-        const teste = { ...p, predadores: [], ponteiro: null }
-        capacidade.current = await medirCapacidade(async (n: number, novo: boolean) => {
+        capacidade.current = lerCap(chave) || await medirCapacidade(async (n: number, novo: boolean) => {
           teste.count = n
           if (novo) m.reset(teste)
-          const t0 = performance.now()
-          m.frame(teste, 1, null, true)
+          // na placa, 4 quadros por vez: um a um, a espera pela tela entraria na conta
+          const t0 = performance.now(), lote = m.gpu && !novo ? 4 : 1
+          for (let k = 0; k < lote; k++) m.frame(teste, 1, null, true)
           await m.esperar()
-          return m.gpu ? performance.now() - t0 : m.ms
-        }, m.gpu ? 6_000 : 500, dims, max)
+          return m.gpu ? (performance.now() - t0) / lote : m.ms
+        }, m.gpu ? 1_500 : 300, dims, max)
         cv.style.visibility = ''
-        p.count = Math.min(max, p.count || Math.min(auto, capacidade.current))
+        salvarCap(chave, capacidade.current)
+        p.count = Math.min(max, p.count || Math.min(MAX_AUTO[dims], capacidade.current))
       }
       if (cancelado) return m.dispose()
       motor.current = m
@@ -287,7 +295,7 @@ export function useSimulador({ canvas, inicial, dims, mira, aoMedir, decorativo 
     },
     automatico(sim: boolean) {
       p.auto = sim
-      const n = Math.min(capacidade.current, motor.current?.gpu ? AUTO[dims] : 1500)
+      const n = Math.min(capacidade.current, MAX_AUTO[dims])
       if (sim && n !== p.count) { p.count = n; reiniciar() }
       atualizar()
     },

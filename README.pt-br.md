@@ -14,6 +14,7 @@ npm run build    # gera dist/
 - **GPU (WebGPU):** física, seleção de detalhe e desenho rodam na placa, com até 1.000.000 de animais. Sem WebGPU, usa o processador e WebGL, com até 5.000. `?cpu` força esse modo.
 - **Animais:** sardinha, estorninho, morcego, abelha e seta, mais os predadores. Modelados com [Sculta](https://pypi.org/project/sculta/) em `scripts/animais.py`, que gera `src/modelos/animais.json` com três níveis de detalhe.
 - **Lupa:** amplia um animal, mostra quem ele vê e a força de cada regra.
+- **Quantidade automática:** um teste de cerca de um segundo, ao abrir o simulador, descobre quantos animais o aparelho aguenta. Se pesar depois, a quantidade diminui sem recomeçar.
 - **Seis idiomas** e menu de acessibilidade: modo daltônico, mais contraste e menos movimento.
 
 ## Onde fica cada coisa

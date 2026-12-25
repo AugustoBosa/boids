@@ -12,6 +12,7 @@ import { Secao } from '../components/Secao'
 import { Velocidade } from '../components/Velocidade'
 import { LIMITES, MAX_CPU, MAX_GPU, NOMES_FORMACOES, decode } from '../params.js'
 import { ANIMAL, FORMACAO, REGRA } from '../textos'
+import { MAX_AUTO } from '../capacidade.js'
 import { paramsIniciais, useSimulador, type Dims, type Medida, type NomeAnimal, type NomeFormacao, type Params } from '../useSimulador'
 import './Simulador.css'
 
@@ -229,7 +230,9 @@ export function Simulador({ hash }: { hash: string }) {
             <Ajuste nome={tr('Quantidade', 'Amount')} valor={Math.max(LIMITES.count[0], p.count)} faixa={[LIMITES.count[0], estado === 'gpu' ? MAX_GPU : MAX_CPU, 1]} log formato={(v) => num(v)} aoSoltar={(v) => acoes.definir('count', v)} />
             {p.count > capacidade && <p className="sim-dica">{tr('Acima de {n} pode ficar lento neste aparelho.', 'Above {n} it may run slowly on this device.', { n: num(capacidade) })}</p>}
             {p.count > DENSIDADE_REF[dims] * 4 && <p className="sim-dica">{tr('Com muitos animais, cada um fica menor e enxerga mais perto: surgem vários grupos.', 'With many animals, each one gets smaller and sees less far: several groups appear.')}</p>}
-            <Chave ligada={p.auto} aoMudar={() => acoes.automatico(!p.auto)} dica={tr('Escolhe um número que roda bem neste aparelho', 'Picks a number that runs well on this device')}>{tr('Quantidade automática', 'Automatic amount')}</Chave>
+            <Chave ligada={p.auto} aoMudar={() => acoes.automatico(!p.auto)} dica={!Number.isFinite(capacidade) ? tr('Escolhe um número que roda bem neste aparelho', 'Picks a number that runs well on this device')
+              : capacidade > MAX_AUTO[dims] ? tr('Este aparelho aguenta cerca de {n}. O automático usa {m}, para cada animal continuar visível.', 'This device can handle about {n}. Automatic uses {m}, so each animal stays visible.', { n: num(capacidade), m: num(MAX_AUTO[dims]) })
+                : tr('Este aparelho aguenta cerca de {n}', 'This device can handle about {n}', { n: num(capacidade) })}>{tr('Quantidade automática', 'Automatic amount')}</Chave>
             <div className="sim-par">
               <button type="button" className="btn btn-fantasma" onClick={copiar}><Link2 className="ico" aria-hidden="true" /><span>{tr('Copiar link', 'Copy link')}</span></button>
               <button type="button" className="btn btn-fantasma" onClick={() => acoes.captura()}><Camera className="ico" aria-hidden="true" /><span>{tr('Salvar imagem', 'Save image')}</span></button>

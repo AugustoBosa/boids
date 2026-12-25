@@ -4,7 +4,7 @@ import { FISICA, criarEstado, forcasDe, medidas, medir, passo, quemVe } from './
 import { ajustarPredadores, moverPredadores } from './predadores.js'
 import { FORMACOES, LIMITES, PADRAO, decode, encode } from './params.js'
 import { ANIMAIS, NOMES_ANIMAIS, malha } from './animais.js'
-import { estimar } from './capacidade.js'
+import { criarGuarda, estimar, medirCapacidade } from './capacidade.js'
 
 const W = { 2: [1.6, 1, 1], 3: [1.6, 0.95, 1.6] }
 const params = (x = {}) => ({ ...PADRAO, ruido: 0, tamanho: 1, predadores: [], ponteiro: null, ...x })
@@ -80,6 +80,24 @@ test('animais: 7 modelos com 3 níveis válidos', () => {
     assert.ok(Math.max(...i) < v.length / 10)
     assert.ok(v.every(Number.isFinite))
   }
+})
+
+test('capacidade: o teste ignora a placa fria e dá mais a quem é mais rápido', async () => {
+  const medir = (k) => { // máquina de mentira: 5 ms de cena + k ms com 8 mil, 10× mais lenta nos primeiros 150 ms
+    let t = 0
+    return medirCapacidade(async (n) => { const ms = (5 + k * (n > 8000 ? n / 8000 : (n / 8000) ** 2)) * (t < 150 ? 10 : 1); t += ms; return ms }, 1500, 3, 1e6, () => t)
+  }
+  const [lenta, media, rapida] = await Promise.all([medir(20), medir(2), medir(0.2)])
+  assert.ok(lenta < 8000 && media >= 23000 && media <= 24000 && rapida >= 230000 && rapida <= 240000, `${lenta} ${media} ${rapida}`)
+})
+
+test('guarda: reage a lentidão contínua, ignora engasgos', () => {
+  const g = criarGuarda()
+  let n = 0
+  for (let i = 0; i < 600; i++) if (g(i % 10 ? 8 : 80)) n++
+  assert.equal(n, 0)
+  for (let i = 0; i < 40; i++) if (g(25)) n++
+  assert.equal(n, 1)
 })
 
 test('capacidade: mais lento cabe menos, sempre dentro dos limites', () => {

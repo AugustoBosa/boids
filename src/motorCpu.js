@@ -131,7 +131,11 @@ export function createCpuMotor(canvas, dims, W) {
   return {
     gpu: false, cam, amostra,
     get ms() { return ms; },
-    reset(p, semente) { e = criarEstado(p.count, dims, W, semente, p.roda); },
+    reset(p, semente) {
+      e = criarEstado(p.count, dims, W, semente, p.roda);
+      // teste do aparelho: bando amontoado, como depois de formado; espalhado, a conta sairia otimista
+      if (p.denso) for (let i = 0; i < e.pos.length; i++) if (i % 4 < dims) e.pos[i] = W[i % 4] / 2 + (e.pos[i] - W[i % 4] / 2) * (dims === 3 ? 0.4 : 0.55);
+    },
     async reduzir(n) {
       const a = e;
       e = { ...a, n, pos: new Float32Array(n * 4), vel: new Float32Array(n * 4) };

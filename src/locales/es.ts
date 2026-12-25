@@ -221,5 +221,7 @@ const catalogo: Record<string, string> = {
   "Move toward the middle of the neighbors": "Va hacia el centro de los vecinos",
   "Drag your finger to attract · pinch to zoom": "Arrastra el dedo para atraer · pellizca para acercar",
   "Drag to rotate · pinch to zoom · the Rotate button switches to Touch": "Arrastra para girar · pellizca para acercar · el botón Girar cambia a Tocar",
+  "This device can handle about {n}. Automatic uses {m}, so each animal stays visible.": "Este dispositivo aguanta unos {n}. El modo automático usa {m}, para que cada animal se siga viendo.",
+  "This device can handle about {n}": "Este dispositivo aguanta unos {n}",
 }
 export default catalogo
