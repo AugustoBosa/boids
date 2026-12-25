@@ -1,31 +1,33 @@
-# Boids
+# Boids: simulador de cardumes e revoadas online
+[![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![pt-br](https://img.shields.io/badge/lang-pt--br-green.svg)](README.pt-br.md)
 
-Cardumes, revoadas e enxames em 2D e 3D, a partir de três regras: separação, alinhamento e coesão. [English](README.md)
+Veja cardumes, revoadas e enxames surgirem sozinhos, a partir de três regras simples.
 
-**Abrir no navegador:** https://augustobosa.github.io/boids/
+**▶ Usar online:** https://augustobosa.github.io/boids/
 
-```
-npm install
-npm run dev      # abre o app
-npm test         # física, link, modelos e traduções
-npm run build    # gera dist/
-```
+![Tela do Boids](docs/img/capa.png)
 
-- **GPU (WebGPU):** física, seleção de detalhe e desenho rodam na placa, com até 1.000.000 de animais. Sem WebGPU, usa o processador e WebGL, com até 5.000. `?cpu` força esse modo.
-- **Animais:** sardinha, estorninho, morcego, abelha e seta, mais os predadores. Modelados com [Sculta](https://pypi.org/project/sculta/) em `scripts/animais.py`, que gera `src/modelos/animais.json` com três níveis de detalhe.
-- **Lupa:** amplia um animal, mostra quem ele vê e a força de cada regra.
-- **Quantidade automática:** um teste de cerca de um segundo, ao abrir o simulador, descobre quantos animais o aparelho aguenta. Se pesar depois, a quantidade diminui sem recomeçar.
-- **Seis idiomas** e menu de acessibilidade: modo daltônico, mais contraste e menos movimento.
+## Comece em 30 segundos
 
-## Onde fica cada coisa
+1. Abra o site e aperte **Abrir simulador**.
+2. Escolha o animal: sardinhas, estorninhos, morcegos, abelhas ou setas.
+3. Mude as regras e veja o grupo reagir.
+4. Em **Como funciona** cada regra é explicada.
 
-| Arquivo | O que faz |
-| --- | --- |
-| `src/boids.js` | Física de referência (CPU), usada também pela lupa e pelo guia |
-| `src/gpu/sim.js`, `src/gpu/render.js` | A mesma física e o desenho em WebGPU |
-| `src/motorCpu.js` | Motor de reserva |
-| `src/cena.js` | Céus, luz e animação dos corpos, comum aos dois motores |
-| `src/params.js` | Formações, limites e link compartilhável |
-| `src/lupa.ts`, `src/useSimulador.ts` | Lupa, laço principal, mouse, toque e teclado |
+## O que você consegue fazer
 
-Mudou uma força em `boids.js`? Mude também em `gpu/sim.js`: os dois devem dar o mesmo resultado.
+- Ver até 1.000.000 de animais, em 2D ou 3D.
+- Colocar predadores.
+- Ampliar um animal para ver quem ele segue.
+- Compartilhar os ajustes por um link.
+- Usar modo daltônico, mais contraste ou menos movimento.
+
+No PC e no celular, em seis idiomas.
+
+## Para programadores
+
+Como rodar, estrutura e funcionamento: [docs/TECHNICAL.pt-br.md](docs/TECHNICAL.pt-br.md).
+
+## Licença
+
+[MIT](LICENSE).

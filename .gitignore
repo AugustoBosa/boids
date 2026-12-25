@@ -2,3 +2,10 @@ node_modules/
 dist/
 .claude/
 graphify-out/
+
+# interno (não publicar)
+CLAUDE.md
+AGENTS.md
+DESIGN.md
+PRODUCT.md
+.graphifyignore
