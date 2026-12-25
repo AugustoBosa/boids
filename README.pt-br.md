@@ -17,7 +17,8 @@ Veja cardumes, revoadas e enxames surgirem sozinhos, a partir de três regras si
 ## O que você consegue fazer
 
 - Ver até 1.000.000 de animais, em 2D ou 3D.
-- Colocar predadores.
+- Soltar até 8 predadores, cada um com as próprias regras, e ver cada captura marcada na cena.
+- Comparar quais formações perdem menos animais.
 - Ampliar um animal para ver quem ele segue.
 - Compartilhar os ajustes por um link.
 - Usar modo daltônico, mais contraste ou menos movimento.

@@ -17,7 +17,8 @@ Watch schools of fish, flocks of birds and swarms form on their own, from three 
 ## What you can do
 
 - Watch up to 1,000,000 animals, in 2D or 3D.
-- Add predators.
+- Release up to 8 predators, each with its own rules, and see each catch marked in the scene.
+- Compare which formations lose fewer animals.
 - Zoom in on one animal to see who it follows.
 - Share your settings with a link.
 - Use color blind mode, more contrast or less motion.
